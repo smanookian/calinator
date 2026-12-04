@@ -36,6 +36,18 @@ git clone https://github.com/smanookian/calinator && cd calinator && ./install.s
 
 **Arch (AUR):** planned.
 
+**Nix with flakes** on x86_64 or aarch64 Linux. Run directly from GitHub:
+
+```bash
+nix run github:smanookian/calinator
+```
+
+To install Calinator into your Nix profile:
+
+```bash
+nix profile install github:smanookian/calinator
+```
+
 Then run `calinator`. Check your setup with `calinator doctor`.
 
 **Reminders with the app closed:** `calinator daemon --install` (a systemd user service).
