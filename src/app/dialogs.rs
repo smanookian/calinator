@@ -94,19 +94,25 @@ impl Dialog {
     }
 }
 
-/// Puts `text` on the clipboard (Wayland, then X11).
-fn copy(text: &str) -> bool {
+/// Puts `text` on the clipboard: Wayland, X11 or macOS tools, else the
+/// terminal's own clipboard (OSC 52, which also works over SSH).
+pub(super) fn copy(text: &str) -> bool {
+    use base64::Engine;
     use std::io::Write;
     use std::process::{Command, Stdio};
-    for (cmd, args) in [("wl-copy", &[][..]), ("xclip", &["-selection", "clipboard"][..])] {
-        if let Ok(mut child) = Command::new(cmd).args(args).stdin(Stdio::piped()).spawn() {
+    let tools: [(&str, &[&str]); 3] = [("wl-copy", &[]), ("xclip", &["-selection", "clipboard"]), ("pbcopy", &[])];
+    for (cmd, args) in tools {
+        let child = Command::new(cmd).args(args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+        if let Ok(mut child) = child {
             let ok = child.stdin.take().is_some_and(|mut s| s.write_all(text.as_bytes()).is_ok());
             if ok && child.wait().is_ok_and(|s| s.success()) {
                 return true;
             }
         }
     }
-    false
+    let b64 = base64::engine::general_purpose::STANDARD.encode(text);
+    let mut out = std::io::stdout();
+    write!(out, "\x1b]52;c;{b64}\x07").and_then(|()| out.flush()).is_ok()
 }
 
 // ---------- Event form ----------

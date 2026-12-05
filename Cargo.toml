@@ -23,8 +23,13 @@ toml = "1"
 ulid = "3.0.0"
 unicode-width = "0.2.3"
 ureq = "3"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
 zbus = "5"
 zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
 
 [workspace]
 members = [".", "crates/themes"]

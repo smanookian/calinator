@@ -1,12 +1,16 @@
 //! Online accounts and their secrets. Passwords and sign-in tokens live in
-//! the system keyring (Secret Service), never in the calendar file.
+//! the system keyring (Secret Service on Linux, the Keychain on macOS), never
+//! in the calendar file.
 
 use std::sync::{Arc, Mutex};
 
+#[cfg(target_os = "macos")]
+use apple_native_keyring_store::keychain::Store as SecretStore;
 use chrono::{DateTime, Utc};
 use keyring_core::api::CredentialStoreApi;
 use keyring_core::{Entry, Error as KeyringError};
 use serde::{Deserialize, Serialize};
+#[cfg(not(target_os = "macos"))]
 use zbus_secret_service_keyring_store::Store as SecretStore;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,9 +76,12 @@ pub const ICLOUD_PASSWORD_PAGE: &str = "https://account.apple.com/account/manage
 /// Keyring service name for every secret we store.
 const SERVICE: &str = "calinator";
 
+#[cfg(target_os = "macos")]
+const NO_KEYRING: &str = "Could not open the macOS Keychain.";
+#[cfg(not(target_os = "macos"))]
 const NO_KEYRING: &str = "No keyring found. Start gnome-keyring or KeePassXC.";
 
-/// The Secret Service connection: made on first use, dropped when it breaks.
+/// The keyring connection: made on first use, dropped when it breaks.
 static STORE: Mutex<Option<Arc<SecretStore>>> = Mutex::new(None);
 
 /// Saves a secret (password or refresh token) for an account.

@@ -572,12 +572,7 @@ impl App {
     }
 
     pub fn open_link(&mut self, url: &str) {
-        match std::process::Command::new("xdg-open")
-            .arg(url)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-        {
+        match crate::open_url(url) {
             Ok(_) => self.flash("Opening the call…"),
             Err(e) => self.flash(format!("Could not open link: {e}")),
         }
