@@ -162,15 +162,23 @@ pub fn install(rel: &Release) -> Result<PathBuf> {
     if !checksum_ok(&tar, &want) {
         return Err("the download is damaged (its checksum does not match): try again".into());
     }
-    let tmp = std::env::temp_dir().join(format!("calinator-update-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&tmp);
-    std::fs::create_dir_all(&tmp).map_err(|e| format!("can't make a folder for the download: {e}"))?;
+    let tmp = work_dir(&data_dir())?;
     let res = unpack_and_swap(&tmp, &tar, &rel.version, &exe);
     let _ = std::fs::remove_dir_all(&tmp);
     res?;
     // The reminder service runs the program too: start the new one.
     let _ = Command::new("systemctl").args(["--user", "try-restart", crate::daemon::UNIT]).status();
     Ok(exe)
+}
+
+/// A fresh folder for unpacking, inside `base` (the data folder, which only the
+/// user can open), so no other user on the computer can put files in it.
+fn work_dir(base: &Path) -> Result<PathBuf> {
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = base.join(format!("update-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::DirBuilder::new().mode(0o700).create(&dir).map_err(|e| format!("can't make a folder for the download: {e}"))?;
+    Ok(dir)
 }
 
 fn checksum_ok(data: &[u8], want: &str) -> bool {
@@ -354,5 +362,20 @@ mod tests {
         assert!(checksum_ok(data, &good));
         assert!(!checksum_ok(b"calinatoR", &good));
         assert!(!checksum_ok(data, ""));
+    }
+
+    #[test]
+    fn download_folder_is_private_and_fresh() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("calinator-test-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let dir = work_dir(&base).unwrap();
+        assert!(dir.starts_with(&base));
+        assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        // Anything left over from an earlier try is cleared out.
+        std::fs::write(dir.join("calinator"), b"old").unwrap();
+        let again = work_dir(&base).unwrap();
+        assert!(!again.join("calinator").exists());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
