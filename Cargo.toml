@@ -23,7 +23,7 @@ toml = "1"
 ulid = "3.0.0"
 unicode-width = "0.2.3"
 ureq = "3"
-zbus = "5"
+zbus = "6"
 zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
 
 [workspace]
