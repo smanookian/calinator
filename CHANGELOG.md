@@ -2,9 +2,9 @@
 
 The section for a version is its release note on GitHub, and what Calinator shows when you press `U`.
 
-## v0.2.2 (not released yet)
+## v0.2.2
 
-- **macOS:** Calinator runs on macOS too: secrets in the Keychain, reminder notifications, links open in your browser (thanks @noroot).
+- **macOS:** Calinator runs on macOS too (Apple silicon and Intel): secrets in the Keychain, reminder notifications, links open in your browser (thanks @noroot). The install line and `U` updates work there as well. Reminders with the app closed (`calinator daemon`) are Linux only for now.
 - **`hide_repeating`** in config.toml: hide routine repeating events per calendar, e.g. chores on a shared calendar; they don't remind either (thanks @clararaubertas).
 
 ## v0.2.1

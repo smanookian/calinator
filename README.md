@@ -1,6 +1,6 @@
 # Calinator
 
-A modern calendar for the terminal. Made for [Omarchy](https://omarchy.org), works on any Linux desktop.
+A modern calendar for the terminal. Made for [Omarchy](https://omarchy.org), works on any Linux desktop and on macOS.
 
 ![Calinator: quick add, views and live themes](docs/demo/calinator-demo.gif)
 ![Week view, Catppuccin Mocha](docs/screenshots/week-catppuccin.png)
@@ -22,7 +22,7 @@ A modern calendar for the terminal. Made for [Omarchy](https://omarchy.org), wor
 
 ## Install
 
-**Install script** (no sudo; puts `calinator` in `~/.local/bin` and adds a desktop entry):
+**Install script** (no sudo; puts `calinator` in `~/.local/bin` and, on Linux, adds a desktop entry). Works on Linux x86_64 and macOS (Apple silicon and Intel):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/smanookian/calinator/main/install.sh | sh

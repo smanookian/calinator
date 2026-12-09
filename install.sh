@@ -34,10 +34,11 @@ if [ -n "$HERE" ] && [ -f "$HERE/Cargo.toml" ] && grep -q '^name = "calinator"' 
   DESKTOP="$HERE/packaging/calinator.desktop"
   ICON="$HERE/docs/logo/calinator.svg"
 else
-  # Release builds exist only for Linux x86_64; anything else builds from a checkout.
+  # Release builds: Linux x86_64 and macOS (one file for Apple silicon and Intel).
   case "$(uname -s)-$(uname -m)" in
     Linux-x86_64) ;;
-    *) fail "release builds are Linux x86_64 only; build from a source checkout instead:
+    Darwin-*) ASSET="calinator-universal-macos.tar.gz" ;;
+    *) fail "release builds are Linux x86_64 and macOS only; build from a source checkout instead:
   git clone https://github.com/$REPO && cd calinator && ./install.sh" ;;
   esac
   URL="https://github.com/$REPO/releases/latest/download/$ASSET"
@@ -45,7 +46,8 @@ else
   curl -fsSL "$URL" -o "$TMP/c.tar.gz" || fail "download failed: check that you are online"
   curl -fsSL "$URL.sha256" -o "$TMP/c.sha256" || fail "could not download the checksum"
   want=$(cut -d' ' -f1 "$TMP/c.sha256")
-  got=$(sha256sum "$TMP/c.tar.gz" | cut -d' ' -f1)
+  if command -v sha256sum >/dev/null; then got=$(sha256sum "$TMP/c.tar.gz" | cut -d' ' -f1)
+  else got=$(shasum -a 256 "$TMP/c.tar.gz" | cut -d' ' -f1); fi
   [ -n "$want" ] && [ "$want" = "$got" ] || fail "the download is damaged (checksum does not match); try again"
   tar -xzf "$TMP/c.tar.gz" -C "$TMP"
   DESKTOP="$TMP/calinator.desktop"

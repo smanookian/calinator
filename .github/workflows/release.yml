@@ -39,3 +39,34 @@ jobs:
           gh release create "$GITHUB_REF_NAME" calinator-x86_64-linux.tar.gz calinator-x86_64-linux.tar.gz.sha256 \
             --title "Calinator $GITHUB_REF_NAME" --notes-file notes.md || \
           gh release upload "$GITHUB_REF_NAME" calinator-x86_64-linux.tar.gz calinator-x86_64-linux.tar.gz.sha256 --clobber
+
+  macos:
+    # After build: the release exists, so this only adds its file.
+    needs: build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Test
+        run: cargo test --workspace
+      - name: Build (Apple silicon and Intel in one file)
+        run: |
+          cargo build --release --locked -p calinator --target aarch64-apple-darwin
+          cargo build --release --locked -p calinator --target x86_64-apple-darwin
+          mkdir dist
+          lipo -create -output dist/calinator \
+            target/aarch64-apple-darwin/release/calinator target/x86_64-apple-darwin/release/calinator
+      - name: Package
+        run: |
+          cp LICENSE README.md dist/
+          tar -czf calinator-universal-macos.tar.gz -C dist .
+          shasum -a 256 calinator-universal-macos.tar.gz > calinator-universal-macos.tar.gz.sha256
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" calinator-universal-macos.tar.gz calinator-universal-macos.tar.gz.sha256 --clobber

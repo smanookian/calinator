@@ -15,6 +15,9 @@ use crate::store::data_dir;
 type Result<T, E = String> = std::result::Result<T, E>;
 
 const API: &str = "https://api.github.com/repos/smanookian/calinator/releases/latest";
+#[cfg(target_os = "macos")]
+const ASSET: &str = "calinator-universal-macos.tar.gz";
+#[cfg(not(target_os = "macos"))]
 const ASSET: &str = "calinator-x86_64-linux.tar.gz";
 /// The install line from the README: also the way to update when Calinator can't.
 pub const INSTALL_CMD: &str = "curl -fsSL https://raw.githubusercontent.com/smanookian/calinator/main/install.sh | sh";
