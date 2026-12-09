@@ -2,6 +2,11 @@
 
 The section for a version is its release note on GitHub, and what Calinator shows when you press `U`.
 
+## v0.2.2 (not released yet)
+
+- **macOS:** Calinator runs on macOS too: secrets in the Keychain, reminder notifications, links open in your browser (thanks @noroot).
+- **`hide_repeating`** in config.toml: hide routine repeating events per calendar, e.g. chores on a shared calendar; they don't remind either (thanks @clararaubertas).
+
 ## v0.2.1
 
 - **`b` hides the side panes**, so the calendar gets the whole width (thanks @clararaubertas). Remembered as `show_panes`.
