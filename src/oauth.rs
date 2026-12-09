@@ -323,12 +323,7 @@ fn respond(stream: &mut TcpStream, status: &str, message: &str) {
 
 /// Opens `url` in the default browser. Failures are silent: the UI also shows the URL.
 pub fn open_browser(url: &str) {
-    use std::process::{Command, Stdio};
-    let child = Command::new("xdg-open").arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
-    if let Ok(mut child) = child {
-        // Reap it in the background so no zombie is left.
-        std::thread::spawn(move || child.wait());
-    }
+    let _ = crate::open_url(url);
 }
 
 // ---------------------------------------------------------------- tokens

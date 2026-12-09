@@ -135,7 +135,7 @@ pub fn on_click(store: &Store, what: &Sent, click: Click, now: DateTime<Utc>) ->
         }
         Click::Join => {
             let url = what.video.as_deref().ok_or("no call link")?;
-            std::process::Command::new("xdg-open").arg(url).spawn().map_err(|e| e.to_string())?;
+            crate::open_url(url).map_err(|e| e.to_string())?;
             Ok("opened the call".into())
         }
     }

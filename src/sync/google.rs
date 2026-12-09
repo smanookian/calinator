@@ -726,7 +726,7 @@ fn video(v: &Value) -> Option<String> {
         .find(|p| p["entryPointType"].as_str() == Some("video"))
         .and_then(|p| p["uri"].as_str())
         .or(v["hangoutLink"].as_str())
-        // Opened with xdg-open on "Join": only web links, as for .ics invites.
+        // Opened with open_url on "Join": only web links, as for .ics invites.
         .filter(|u| u.starts_with("https://"))
         .map(str::to_string)
 }
