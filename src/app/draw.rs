@@ -990,14 +990,18 @@ fn status_bar(f: &mut Frame, app: &mut App, r: Rect) {
     let t = app.theme.clone();
     let buf = f.buffer_mut();
     fill(buf, r, t.status_bar);
-    let left = match app.status.as_ref() {
-        Some((msg, _)) => format!(" {msg}"),
-        None => {
+    let left = match (app.status.as_ref(), app.move_status()) {
+        (Some((msg, _)), _) => format!(" {msg}"),
+        (None, Some(moving)) => format!(" {moving}"),
+        (None, None) => {
             // Text only: the status bar fill guarantees contrast for fg, not for colors.
             let mut parts: Vec<String> = if app.accounts.is_empty() {
                 vec!["● On this computer".into()]
+            } else if app.syncing && app.accounts.iter().any(|a| a.last_sync.is_none() && a.error.is_none()) {
+                // The first sync can take a while; show that it is working.
+                vec![format!("{} Loading your calendars for the first time… this can take a minute", spinner())]
             } else if app.syncing {
-                vec!["↻ syncing".into()]
+                vec![format!("{} syncing", spinner())]
             } else {
                 app.accounts.iter().map(|a| format!("{} {}", if a.error.is_some() { "⚠" } else { "●" }, a.name)).collect()
             };
@@ -1056,6 +1060,12 @@ fn status_bar(f: &mut Frame, app: &mut App, r: Rect) {
     if rw > 0 {
         put_right(buf, r.x + r.width - 1, r.y, &right, rw, Style::default().fg(c(t.muted)).bg(c(t.status_bar)));
     }
+}
+
+/// A turning mark, so a long wait visibly moves.
+fn spinner() -> &'static str {
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    ["◐", "◓", "◑", "◒"][(ms / 250 % 4) as usize]
 }
 
 #[cfg(test)]

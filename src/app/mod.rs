@@ -125,6 +125,8 @@ pub struct App {
     pub open_editor: bool,
     /// First line shown in the details pane (wide screens).
     pub details_scroll: usize,
+    /// An event being moved with the keyboard (shown at its new place until saved).
+    pub moving: Option<Moving>,
 }
 
 enum UpdateMsg {
@@ -134,6 +136,21 @@ enum UpdateMsg {
         res: Result<Option<crate::update::Release>, String>,
     },
     Installed(Result<std::path::PathBuf, String>),
+}
+
+/// An event being moved: the occurrence, and how far it has been moved so far.
+pub struct Moving {
+    event_id: String,
+    /// Where the occurrence starts now (before the move).
+    start: DateTime<Utc>,
+    minutes: i64,
+    days: i64,
+}
+
+impl Moving {
+    fn shift(&self) -> Dur {
+        Dur::minutes(self.minutes) + Dur::days(self.days)
+    }
 }
 
 impl App {
@@ -173,6 +190,7 @@ impl App {
             restart: None,
             open_editor: false,
             details_scroll: 0,
+            moving: None,
             settings,
             store,
         };
@@ -231,14 +249,38 @@ impl App {
     }
 
     /// Reloads occurrences for the visible range (and keeps the selection).
+    /// An event being moved shows at its new place and stays selected.
     pub fn refresh(&mut self) {
         let keep = self.selected().map(|(o, _)| (o.event_id.clone(), o.start));
         let (a, b) = self.visible_days();
-        let from = tz::day_bounds(a, self.zone).0;
-        let to = tz::day_bounds(b, self.zone).0;
+        let mut from = tz::day_bounds(a, self.zone).0;
+        let mut to = tz::day_bounds(b, self.zone).0;
+        if let Some(m) = &self.moving {
+            // The moved event may come from outside the shown days.
+            from = from.min(m.start - Dur::days(1));
+            to = to.max(m.start + Dur::days(1));
+        }
         let on: Vec<&str> = self.calendars.iter().filter(|c| c.enabled).map(|c| c.id.as_str()).collect();
         let shown: Vec<Event> = self.events.iter().filter(|e| on.contains(&e.calendar.as_str())).cloned().collect();
         self.occs = recur::expand(&shown, from, to, self.zone);
+        if let Some(m) = &self.moving {
+            match self.occs.iter().position(|o| o.event_id == m.event_id && o.start == m.start) {
+                Some(i) => {
+                    let (shift, days) = (m.shift(), Dur::days(m.days));
+                    let o = &mut self.occs[i];
+                    o.start += shift;
+                    o.end += shift;
+                    o.days = o.days.map(|(a, b)| (a + days, b + days));
+                    self.sel = Some(i);
+                    return;
+                }
+                None => {
+                    // A sync changed or removed it meanwhile.
+                    self.moving = None;
+                    self.flash("The event changed meanwhile, so the move was cancelled");
+                }
+            }
+        }
         self.sel = keep.and_then(|(id, st)| self.occs.iter().position(|o| o.event_id == id && o.start == st));
     }
 
@@ -366,6 +408,130 @@ impl App {
         }
         self.refresh();
         self.sel = self.occs.iter().position(|x| x.event_id == o.event_id && x.start == o.start);
+    }
+
+    /// Starts moving the selected event with the keyboard.
+    fn start_move(&mut self) -> bool {
+        let Some((o, e)) = self.selected() else {
+            self.flash("No event picked: enter picks one on this day, } jumps to the next");
+            return false;
+        };
+        if self.calendar(&e.calendar).is_some_and(|c| c.read_only) {
+            self.flash("This calendar is read-only");
+            return false;
+        }
+        if e.my_status().is_some() {
+            self.flash("You're a guest here: only the organizer can move it");
+            return false;
+        }
+        self.moving = Some(Moving { event_id: o.event_id.clone(), start: o.start, minutes: 0, days: 0 });
+        true
+    }
+
+    /// The status line while an event is being moved.
+    pub fn move_status(&self) -> Option<String> {
+        self.moving.as_ref()?;
+        let o = self.occs.get(self.sel?)?;
+        let title = self.event(&o.event_id).map(|e| e.title.as_str()).unwrap_or_default();
+        let day = |d: NaiveDate| d.format("%a %b %-d").to_string();
+        let (when, vertical) = match o.days {
+            Some((a, _)) => (day(a), String::new()),
+            None => {
+                let l = tz::local(o.start, self.zone);
+                let v = if self.view == View::Month { "a week".into() } else { format!("{} min", self.slot_minutes()) };
+                (format!("{} {}", day(l.date()), crate::fmt::time_label(l.time(), self.settings.clock_24h)), format!(" · ↑↓ {v}"))
+            }
+        };
+        Some(format!("Moving “{title}” to {when} · ←→ a day{vertical} · enter saves · esc cancels"))
+    }
+
+    /// Moves the event being moved; the cursor follows it.
+    fn nudge(&mut self, minutes: i64, days: i64) {
+        let all_day = self.sel.and_then(|i| self.occs.get(i)).is_some_and(|o| o.all_day);
+        let Some(m) = self.moving.as_mut() else { return };
+        if all_day && minutes != 0 {
+            return self.flash("All-day events move by day: ← →");
+        }
+        m.minutes += minutes;
+        m.days += days;
+        self.refresh();
+        let Some(o) = self.sel.map(|i| self.occs[i].clone()) else { return };
+        let local = tz::local(o.start, self.zone);
+        let (a, b) = self.visible_days();
+        self.day = o.days.map(|(a, _)| a).unwrap_or(local.date());
+        if !o.all_day {
+            let step = self.slot_minutes();
+            self.slot = (local.hour() * 60 + local.minute()) / step * step;
+        }
+        if self.day < a || self.day >= b {
+            self.agenda_from = self.day;
+            self.refresh();
+        }
+    }
+
+    /// Keys while an event is being moved: arrows move it, enter saves, esc cancels.
+    fn move_key(&mut self, a: Action) {
+        let step = self.slot_minutes() as i64;
+        let week = self.view == View::Month;
+        match a {
+            Action::Up | Action::MoveEarlier if week => self.nudge(0, -7),
+            Action::Down | Action::MoveLater if week => self.nudge(0, 7),
+            Action::Up | Action::MoveEarlier => self.nudge(-step, 0),
+            Action::Down | Action::MoveLater => self.nudge(step, 0),
+            Action::Left | Action::MovePrevDay => self.nudge(0, -1),
+            Action::Right | Action::MoveNextDay => self.nudge(0, 1),
+            Action::Open | Action::Move => self.save_move(),
+            Action::Back | Action::Quit => {
+                self.stop_move();
+                self.flash("Move cancelled");
+            }
+            _ => self.flash("Moving: enter saves, esc cancels"),
+        }
+    }
+
+    /// Ends moving: the event shows at its old place again, still selected.
+    fn stop_move(&mut self) -> Option<Moving> {
+        let m = self.moving.take()?;
+        self.refresh();
+        self.sel = self.occs.iter().position(|o| o.event_id == m.event_id && o.start == m.start);
+        Some(m)
+    }
+
+    /// Saves the move like an edit: asks for the scope (repeating) and about guests.
+    fn save_move(&mut self) {
+        let moved = self.sel.and_then(|i| self.occs.get(i)).cloned();
+        let Some(m) = self.stop_move() else { return };
+        if m.minutes == 0 && m.days == 0 {
+            return;
+        }
+        let (Some(moved), Some(e)) = (moved, self.event(&m.event_id).cloned()) else { return };
+        let (uid, new_start) = (moved.uid.clone(), moved.start);
+        // The occurrence as it was, to tell which instance of a series moved.
+        let shift = m.shift();
+        let days = Dur::days(m.days);
+        let mut orig = moved;
+        orig.start -= shift;
+        orig.end -= shift;
+        orig.days = orig.days.map(|(a, b)| (a - days, b - days));
+        let mut edited = e.clone();
+        if let Some((a, b)) = orig.days {
+            edited.start = (a + days).and_hms_opt(0, 0, 0).expect("midnight");
+            edited.end = (b + days).and_hms_opt(0, 0, 0).expect("midnight");
+        } else {
+            // Wall time in the event's zone, so "an hour later" stays an hour later across DST.
+            let zone = recur::event_zone(&e, self.zone);
+            edited.start = tz::local(orig.start, zone) + shift;
+            edited.end = tz::local(orig.end, zone) + shift;
+        }
+        // An instance carries the series' rule, as the event form does.
+        let series = self.events.iter().find(|x| x.uid == e.uid && x.is_series());
+        edited.rrule = series.and_then(|s| s.rrule.clone()).or(e.rrule.clone());
+        edited.updated = self.now();
+        self.save_edit(Some(App::target(&orig)), edited);
+        // Saved right away (no question asked): keep it selected at its new place.
+        if self.dialog.is_none() {
+            self.sel = self.occs.iter().position(|o| o.uid == uid && o.start == new_start);
+        }
     }
 
     fn move_slot(&mut self, steps: i32) {
@@ -629,6 +795,9 @@ impl App {
             return dialogs::key(self, k);
         }
         let Some(a) = self.keys.action(&k) else { return };
+        if self.moving.is_some() {
+            return self.move_key(a);
+        }
         if self.focus == Focus::Side {
             match a {
                 Action::Down => return self.side_sel = (self.side_sel + 1).min(self.calendars.len().saturating_sub(1)),
@@ -786,12 +955,20 @@ impl App {
                 Some(rel) => self.dialog = Some(Dialog::update(rel)),
                 None => self.check_update(true),
             },
+            Action::Move => {
+                self.start_move();
+            }
+            Action::MoveEarlier | Action::MoveLater | Action::MovePrevDay | Action::MoveNextDay => {
+                if self.start_move() {
+                    self.move_key(a);
+                }
+            }
             Action::RsvpYes | Action::RsvpNo | Action::RsvpMaybe => {}
         }
     }
 
     fn mouse(&mut self, m: crossterm::event::MouseEvent) {
-        if self.dialog.is_some() {
+        if self.dialog.is_some() || self.moving.is_some() {
             return;
         }
         match m.kind {
@@ -963,5 +1140,97 @@ fn run_editor(app: &mut App, terminal: &mut ratatui::DefaultTerminal) {
             }
         }
         Err(e) => app.flash(format!("⚠ {e}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(s: &str) -> NaiveDateTime {
+        NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap()
+    }
+
+    /// An app on a local calendar in UTC, showing the day of `ev`.
+    fn app_with(events: Vec<Event>) -> App {
+        let mut store = Store::open_in_memory().unwrap();
+        let cal = Calendar {
+            id: "c".into(),
+            name: "Mine".into(),
+            color: "#89b4fa".into(),
+            enabled: true,
+            default: true,
+            account: "local".into(),
+            read_only: false,
+            remote: None,
+        };
+        store.save_calendar(&cal).unwrap();
+        store.apply(&Changes::new(events, vec![])).unwrap();
+        let mut app = App::new(store);
+        app.zone = chrono_tz::UTC;
+        app.view = View::Week;
+        app.day = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
+        app.reload();
+        app
+    }
+
+    fn ev(id: &str, start: &str, rrule: Option<&str>) -> Event {
+        Event {
+            id: id.into(),
+            uid: id.into(),
+            calendar: "c".into(),
+            title: "Standup".into(),
+            start: at(start),
+            end: at(start) + Dur::hours(1),
+            tz: "UTC".into(),
+            rrule: rrule.map(Into::into),
+            ..Default::default()
+        }
+    }
+
+    fn pick(app: &mut App, start: &str) {
+        let s = at(start).and_utc();
+        app.sel = app.occs.iter().position(|o| o.start == s);
+        assert!(app.sel.is_some(), "no event at {start}");
+    }
+
+    #[test]
+    fn moving_with_keys_saves_the_new_time_and_esc_leaves_it() {
+        let mut app = app_with(vec![ev("e", "2026-12-14 10:00", None)]);
+        assert_eq!(app.slot_minutes(), 30);
+        pick(&mut app, "2026-12-14 10:00");
+        app.key(KeyEvent::new(event::KeyCode::Down, event::KeyModifiers::SHIFT));
+        app.move_key(Action::Down);
+        app.move_key(Action::Right);
+        // Shown at the new place before saving; the stored event is unchanged.
+        let o = &app.occs[app.sel.unwrap()];
+        assert_eq!(o.start, at("2026-12-15 11:00").and_utc());
+        assert_eq!(app.event("e").unwrap().start, at("2026-12-14 10:00"));
+        app.move_key(Action::Open);
+        let e = app.event("e").unwrap();
+        assert_eq!((e.start, e.end), (at("2026-12-15 11:00"), at("2026-12-15 12:00")));
+        assert!(app.moving.is_none());
+
+        pick(&mut app, "2026-12-15 11:00");
+        app.key(KeyEvent::new(event::KeyCode::Char('M'), event::KeyModifiers::SHIFT));
+        app.move_key(Action::Up);
+        app.move_key(Action::Back);
+        assert_eq!(app.event("e").unwrap().start, at("2026-12-15 11:00"));
+        assert_eq!(app.occs[app.sel.unwrap()].start, at("2026-12-15 11:00").and_utc());
+    }
+
+    #[test]
+    fn moving_one_meeting_of_a_series_asks_and_moves_only_that_one() {
+        let mut app = app_with(vec![ev("s", "2026-12-07 10:00", Some("FREQ=WEEKLY"))]);
+        pick(&mut app, "2026-12-14 10:00");
+        app.key(KeyEvent::new(event::KeyCode::Right, event::KeyModifiers::SHIFT));
+        app.move_key(Action::Open);
+        let Some(Dialog::Scope { pending, .. }) = app.dialog.take() else { panic!("no scope question") };
+        app.finish(pending, Scope::This);
+        app.refresh();
+        let starts: Vec<_> = app.occs.iter().map(|o| o.start).collect();
+        assert!(starts.contains(&at("2026-12-15 10:00").and_utc()));
+        assert!(!starts.contains(&at("2026-12-14 10:00").and_utc()));
+        assert_eq!(app.event("s").unwrap().start, at("2026-12-07 10:00"));
     }
 }

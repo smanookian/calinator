@@ -35,6 +35,11 @@ pub enum Action {
     Open,
     Edit,
     Delete,
+    Move,
+    MoveEarlier,
+    MoveLater,
+    MovePrevDay,
+    MoveNextDay,
     Join,
     Invites,
     Sync,
@@ -91,6 +96,11 @@ actions! {
     NewEvent "new_event" "Events" "New event (full form)" ["A"];
     Open "open" "Events" "Open event" ["enter"];
     Edit "edit" "Events" "Edit event" ["e"];
+    Move "move" "Events" "Move event (arrows, enter saves)" ["M"];
+    MoveEarlier "move_earlier" "Events" "Move event earlier" ["shift+up"];
+    MoveLater "move_later" "Events" "Move event later" ["shift+down"];
+    MovePrevDay "move_prev_day" "Events" "Move event a day back" ["shift+left"];
+    MoveNextDay "move_next_day" "Events" "Move event a day ahead" ["shift+right"];
     Delete "delete" "Events" "Delete event" ["x", "delete"];
     Join "join" "Events" "Join video call" ["J"];
     Invites "invites" "Events" "Invites" ["i"];

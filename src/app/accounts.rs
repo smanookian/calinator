@@ -504,6 +504,7 @@ pub fn draw(f: &mut Frame, app: &App, ui: &AccountsUi) {
                 let status = match (&a.error, a.last_sync) {
                     (Some(e), _) => format!("⚠ {e}"),
                     (None, Some(t)) => format!("● synced {}", crate::tz::local(t, app.zone).format("%b %-d %H:%M")),
+                    (None, None) if app.syncing => "↻ loading your calendars… this can take a minute".into(),
                     (None, None) => "↻ not synced yet".into(),
                 };
                 put(f.buffer_mut(), r.x + 2, y + 1, &fit(&status, r.width as usize - 2), r.width.saturating_sub(2), muted);

@@ -2,6 +2,11 @@
 
 The section for a version is its release note on GitHub, and what Calinator shows when you press `U`.
 
+## v0.2.3 (not released yet)
+
+- **Move events with the keyboard:** `shift+arrows` move the selected event a day or one row of time (a week in month view), or press `M` and use the arrows. It shows at its new place right away; `enter` saves, `esc` cancels. A repeating event asks whether to move this one, the following or all, as when editing (thanks u/ryanelston for the idea).
+- **First sync is visible:** while your calendars load for the first time, the status line says so with a turning mark, and the accounts list shows "loading your calendars".
+
 ## v0.2.2
 
 - **macOS:** Calinator runs on macOS too (Apple silicon and Intel): secrets in the Keychain, reminder notifications, links open in your browser (thanks @noroot). The install line and `U` updates work there as well. Reminders with the app closed (`calinator daemon`) are Linux only for now.
