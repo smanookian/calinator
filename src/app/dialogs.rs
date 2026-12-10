@@ -1119,8 +1119,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                     lines.push(String::new());
                 }
             }
-            lines.truncate(f.area().height.saturating_sub(10) as usize);
-            let r = frame(f, app, 72, lines.len() as u16 + 6, &format!("Calinator v{} is out", rel.version), hints);
+            // Below the notes: a blank row and up to two rows (reason and command).
+            lines.truncate(f.area().height.saturating_sub(11) as usize);
+            let r = frame(f, app, 72, lines.len() as u16 + 7, &format!("Calinator v{} is out", rel.version), hints);
             let buf = f.buffer_mut();
             put(
                 buf,

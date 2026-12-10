@@ -119,9 +119,21 @@ pub fn newer(latest: &str, cur: &str) -> bool {
     }
 }
 
+/// Linux names the program file " (deleted)" once something replaced it while
+/// it runs (another update, or the install script). The new file is at the
+/// same place, and that is the one to replace.
+fn running_file(p: &Path) -> PathBuf {
+    let s = p.to_string_lossy();
+    match s.strip_suffix(" (deleted)") {
+        Some(real) if !p.exists() => PathBuf::from(real),
+        _ => p.to_path_buf(),
+    }
+}
+
 /// Where the running program lives, if Calinator may replace it.
 pub fn target() -> Result<PathBuf, Manual> {
     let exe = std::env::current_exe()
+        .map(|p| running_file(&p))
         .and_then(|p| p.canonicalize())
         .map_err(|_| Manual { why: "Calinator can't find its own program file.".into(), cmd: INSTALL_CMD.into() })?;
     // Nix: the program lives in the read-only store; Nix updates it.
@@ -381,5 +393,17 @@ mod tests {
         let again = work_dir(&base).unwrap();
         assert!(!again.join("calinator").exists());
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_program_replaced_while_running_is_found_at_its_place() {
+        let dir = std::env::temp_dir().join(format!("calinator-exe-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("calinator");
+        std::fs::write(&file, "new").unwrap();
+        let deleted = PathBuf::from(format!("{} (deleted)", file.display()));
+        assert_eq!(running_file(&deleted), file);
+        assert_eq!(running_file(&file), file);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
