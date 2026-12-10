@@ -2,6 +2,11 @@
 
 The section for a version is its release note on GitHub, and what Calinator shows when you press `U`.
 
+## v0.2.4
+
+- **Updates work after a reinstall:** when Calinator was replaced while it was open (by the install script or another update), `U` couldn't find its own program file and only showed the install command. It now updates the file in its place.
+- The update window is one row taller, so the install command no longer sits on its border.
+
 ## v0.2.3
 
 - **Move events with the keyboard:** `shift+arrows` move the selected event a day or one row of time (a week in month view), or press `M` and use the arrows. It shows at its new place right away; `enter` saves, `esc` cancels. A repeating event asks whether to move this one, the following or all, as when editing (thanks u/ryanelston for the idea).
