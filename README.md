@@ -1,6 +1,6 @@
 # Calinator
 
-A modern calendar for the terminal. Made for [Omarchy](https://omarchy.org), works on any Linux desktop and on macOS.
+A modern calendar for the terminal, for Linux and macOS.
 
 ![Calinator: quick add, views and live themes](docs/demo/calinator-demo.gif)
 ![Week view, Catppuccin Mocha](docs/screenshots/week-catppuccin.png)
@@ -10,11 +10,11 @@ A modern calendar for the terminal. Made for [Omarchy](https://omarchy.org), wor
 - **Quick add in plain words:** `lunch with Sarah tomorrow 1pm`, `gym every mon and wed 7am for 45m`, `trip dec 24 all day`.
 - **Repeating events done right:** change or delete *this event*, *this and following* or *all events*.
 - **Time zones:** events keep their own zone and show in yours. A second zone column if you want one. Correct across DST.
-- **Reminders** as desktop notifications, also when the app is closed.
+- **Reminders** as desktop notifications, on Linux also when the app is closed.
 - **Invites:** answer yes / maybe / no. Before guests get an email, Calinator asks you.
-- **Looks like your desktop:** many themes plus *Match Omarchy*, which follows your Omarchy theme live. Every theme passes a contrast test.
+- **Good-looking themes:** many built in, and one that follows your Omarchy theme live if you use Omarchy. Every theme passes a contrast test.
 - **Keyboard first,** mouse works too. Every key can be changed. Every setting is in the app.
-- **For scripts and the Omarchy bar:** a CLI with JSON output and `calinator --bar`.
+- **For scripts and status bars:** a CLI with JSON output and `calinator --bar` for Waybar.
 - **.ics files and webcal links:** import a file, or subscribe to a link (refreshed every hour).
 
 - **Two-way sync** with Google, Outlook / Microsoft 365, iCloud and any CalDAV server (Fastmail, Nextcloud, Radicale). Works offline; nothing is lost when both sides change.
@@ -22,7 +22,7 @@ A modern calendar for the terminal. Made for [Omarchy](https://omarchy.org), wor
 
 ## Install
 
-**Install script** (no sudo; puts `calinator` in `~/.local/bin` and, on Linux, adds a desktop entry). Works on Linux x86_64 and macOS (Apple silicon and Intel):
+**Install script** for Linux (x86_64) and macOS (Apple silicon and Intel). No sudo; puts `calinator` in `~/.local/bin`, and on Linux adds a desktop entry:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/smanookian/calinator/main/install.sh | sh
@@ -50,7 +50,7 @@ nix profile install github:smanookian/calinator
 
 Then run `calinator`. Check your setup with `calinator doctor`.
 
-**Reminders with the app closed:** `calinator daemon --install` (a systemd user service).
+**Reminders with the app closed** (Linux): `calinator daemon --install` (a systemd user service).
 
 **Updates:** at the first start Calinator asks whether it may look for a new version once a day. When one is out, press `U`: it shows what's new, installs it (checksum-checked) and restarts. Or run `calinator update`. What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
@@ -186,7 +186,7 @@ calinator accounts add vdir ~/.calendars
 
 Each subfolder with `.ics` files (or vdirsyncer's `displayname` / `color` files) is a calendar; folders holding something else are skipped, and one level deeper is searched too (`~/.calendars/fastmail/work`). Calinator writes changes back as `.ics` files; run `vdirsyncer sync` (or its timer) to send them to the server. A file vdirsyncer changed meanwhile is never overwritten: Calinator keeps your version in the conflicts list (`!`).
 
-## Omarchy bar / Waybar
+## Status bar (Waybar)
 
 Add a module to `~/.config/waybar/config.jsonc`:
 
@@ -199,7 +199,7 @@ Add a module to `~/.config/waybar/config.jsonc`:
 }
 ```
 
-It shows the next event with a countdown; the tooltip lists today. Classes: `now`, `soon` (15 minutes or less), `later`, `none`. Turn it off in Settings → Show in Omarchy bar.
+It shows the next event with a countdown; the tooltip lists today. Classes: `now`, `soon` (15 minutes or less), `later`, `none`. Turn it off in Settings → Show in Omarchy bar (on Omarchy).
 
 ## Files
 
