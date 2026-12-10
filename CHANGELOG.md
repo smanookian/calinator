@@ -2,7 +2,7 @@
 
 The section for a version is its release note on GitHub, and what Calinator shows when you press `U`.
 
-## v0.2.3 (not released yet)
+## v0.2.3
 
 - **Move events with the keyboard:** `shift+arrows` move the selected event a day or one row of time (a week in month view), or press `M` and use the arrows. It shows at its new place right away; `enter` saves, `esc` cancels. A repeating event asks whether to move this one, the following or all, as when editing (thanks u/ryanelston for the idea).
 - **First sync is visible:** while your calendars load for the first time, the status line says so with a turning mark, and the accounts list shows "loading your calendars".
