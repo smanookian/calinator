@@ -2,6 +2,10 @@
 
 The section for a version is its release note on GitHub, and what Calinator shows when you press `U`.
 
+## Unreleased
+
+- **Change event length from the keyboard:** `shift+=` (`+`) lengthens the selected timed event by 15 minutes, `shift+-` (`_`) shortens it. Start stays put; the end moves. It shows the new length right away; `enter` saves, `esc` cancels. A repeating event asks whether to change this one, the following or all, as when moving or editing.
+
 ## v0.2.4
 
 - **Updates work after a reinstall:** when Calinator was replaced while it was open (by the install script or another update), `U` couldn't find its own program file and only showed the install command. It now updates the file in its place.

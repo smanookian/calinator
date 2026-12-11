@@ -127,6 +127,8 @@ pub struct App {
     pub details_scroll: usize,
     /// An event being moved with the keyboard (shown at its new place until saved).
     pub moving: Option<Moving>,
+    /// An event being lengthened/shortened with the keyboard (end moves until saved).
+    pub resizing: Option<Resizing>,
 }
 
 enum UpdateMsg {
@@ -151,6 +153,14 @@ impl Moving {
     fn shift(&self) -> Dur {
         Dur::minutes(self.minutes) + Dur::days(self.days)
     }
+}
+
+/// An event being resized: start stays fixed; end moves by `end_delta_minutes`.
+pub struct Resizing {
+    event_id: String,
+    /// Where the occurrence starts (identity; unchanged by resize).
+    start: DateTime<Utc>,
+    end_delta_minutes: i64,
 }
 
 impl App {
@@ -191,6 +201,7 @@ impl App {
             open_editor: false,
             details_scroll: 0,
             moving: None,
+            resizing: None,
             settings,
             store,
         };
@@ -249,7 +260,7 @@ impl App {
     }
 
     /// Reloads occurrences for the visible range (and keeps the selection).
-    /// An event being moved shows at its new place and stays selected.
+    /// An event being moved or resized shows at its new place and stays selected.
     pub fn refresh(&mut self) {
         let keep = self.selected().map(|(o, _)| (o.event_id.clone(), o.start));
         let (a, b) = self.visible_days();
@@ -259,6 +270,10 @@ impl App {
             // The moved event may come from outside the shown days.
             from = from.min(m.start - Dur::days(1));
             to = to.max(m.start + Dur::days(1));
+        }
+        if let Some(r) = &self.resizing {
+            from = from.min(r.start - Dur::days(1));
+            to = to.max(r.start + Dur::days(1));
         }
         let on: Vec<&str> = self.calendars.iter().filter(|c| c.enabled).map(|c| c.id.as_str()).collect();
         let shown: Vec<Event> = self.events.iter().filter(|e| on.contains(&e.calendar.as_str())).cloned().collect();
@@ -278,6 +293,20 @@ impl App {
                     // A sync changed or removed it meanwhile.
                     self.moving = None;
                     self.flash("The event changed meanwhile, so the move was cancelled");
+                }
+            }
+        }
+        if let Some(r) = &self.resizing {
+            match self.occs.iter().position(|o| o.event_id == r.event_id && o.start == r.start) {
+                Some(i) => {
+                    let delta = Dur::minutes(r.end_delta_minutes);
+                    self.occs[i].end += delta;
+                    self.sel = Some(i);
+                    return;
+                }
+                None => {
+                    self.resizing = None;
+                    self.flash("The event changed meanwhile, so the resize was cancelled");
                 }
             }
         }
@@ -531,6 +560,108 @@ impl App {
         // Saved right away (no question asked): keep it selected at its new place.
         if self.dialog.is_none() {
             self.sel = self.occs.iter().position(|o| o.uid == uid && o.start == new_start);
+        }
+    }
+
+    /// Starts lengthening/shortening the selected timed event with the keyboard.
+    fn start_resize(&mut self) -> bool {
+        let Some((o, e)) = self.selected() else {
+            self.flash("No event picked: enter picks one on this day, } jumps to the next");
+            return false;
+        };
+        if self.calendar(&e.calendar).is_some_and(|c| c.read_only) {
+            self.flash("This calendar is read-only");
+            return false;
+        }
+        if e.my_status().is_some() {
+            self.flash("You're a guest here: only the organizer can change it");
+            return false;
+        }
+        if o.all_day {
+            self.flash("All-day events change length in the form (end day)");
+            return false;
+        }
+        self.resizing = Some(Resizing { event_id: o.event_id.clone(), start: o.start, end_delta_minutes: 0 });
+        true
+    }
+
+    /// The status line while an event's duration is being changed.
+    pub fn resize_status(&self) -> Option<String> {
+        self.resizing.as_ref()?;
+        let o = self.occs.get(self.sel?)?;
+        let title = self.event(&o.event_id).map(|e| e.title.as_str()).unwrap_or_default();
+        let h24 = self.settings.clock_24h;
+        let start = tz::local(o.start, self.zone);
+        let end = tz::local(o.end, self.zone);
+        let when = format!(
+            "{}–{}",
+            crate::fmt::time_label(start.time(), h24),
+            crate::fmt::time_label(end.time(), h24)
+        );
+        Some(format!("Lengthening “{title}” · {when} · +/− 15 min · enter saves · esc cancels"))
+    }
+
+    /// Changes duration by ±15 minutes (start fixed); refuses a non-positive length.
+    fn nudge_duration(&mut self, minutes: i64) {
+        let Some(o) = self.sel.and_then(|i| self.occs.get(i)).cloned() else { return };
+        let Some(r) = self.resizing.as_ref() else { return };
+        let new_end = o.end + Dur::minutes(minutes);
+        if new_end <= o.start {
+            let empty = r.end_delta_minutes == 0;
+            self.flash("That’s as short as it gets");
+            if empty {
+                self.resizing = None;
+            }
+            return;
+        }
+        self.resizing.as_mut().unwrap().end_delta_minutes += minutes;
+        self.refresh();
+    }
+
+    /// Keys while resizing: +/− change length, enter saves, esc cancels.
+    fn resize_key(&mut self, a: Action) {
+        match a {
+            Action::Longer => self.nudge_duration(15),
+            Action::Shorter => self.nudge_duration(-15),
+            Action::Open => self.save_resize(),
+            Action::Back | Action::Quit => {
+                self.stop_resize();
+                self.flash("Resize cancelled");
+            }
+            _ => self.flash("Lengthening: enter saves, esc cancels"),
+        }
+    }
+
+    /// Ends resizing: the event shows its old end again, still selected.
+    fn stop_resize(&mut self) -> Option<Resizing> {
+        let r = self.resizing.take()?;
+        self.refresh();
+        self.sel = self.occs.iter().position(|o| o.event_id == r.event_id && o.start == r.start);
+        Some(r)
+    }
+
+    /// Saves the new end like an edit: asks for the scope (repeating) and about guests.
+    fn save_resize(&mut self) {
+        let resized = self.sel.and_then(|i| self.occs.get(i)).cloned();
+        let Some(r) = self.stop_resize() else { return };
+        if r.end_delta_minutes == 0 {
+            return;
+        }
+        let (Some(resized), Some(e)) = (resized, self.event(&r.event_id).cloned()) else { return };
+        let (uid, start) = (resized.uid.clone(), resized.start);
+        let delta = Dur::minutes(r.end_delta_minutes);
+        let mut orig = resized;
+        orig.end -= delta;
+        let mut edited = e.clone();
+        let zone = recur::event_zone(&e, self.zone);
+        edited.start = tz::local(orig.start, zone);
+        edited.end = tz::local(orig.end, zone) + delta;
+        let series = self.events.iter().find(|x| x.uid == e.uid && x.is_series());
+        edited.rrule = series.and_then(|s| s.rrule.clone()).or(e.rrule.clone());
+        edited.updated = self.now();
+        self.save_edit(Some(App::target(&orig)), edited);
+        if self.dialog.is_none() {
+            self.sel = self.occs.iter().position(|o| o.uid == uid && o.start == start);
         }
     }
 
@@ -798,6 +929,9 @@ impl App {
         if self.moving.is_some() {
             return self.move_key(a);
         }
+        if self.resizing.is_some() {
+            return self.resize_key(a);
+        }
         if self.focus == Focus::Side {
             match a {
                 Action::Down => return self.side_sel = (self.side_sel + 1).min(self.calendars.len().saturating_sub(1)),
@@ -963,12 +1097,17 @@ impl App {
                     self.move_key(a);
                 }
             }
+            Action::Longer | Action::Shorter => {
+                if self.start_resize() {
+                    self.resize_key(a);
+                }
+            }
             Action::RsvpYes | Action::RsvpNo | Action::RsvpMaybe => {}
         }
     }
 
     fn mouse(&mut self, m: crossterm::event::MouseEvent) {
-        if self.dialog.is_some() || self.moving.is_some() {
+        if self.dialog.is_some() || self.moving.is_some() || self.resizing.is_some() {
             return;
         }
         match m.kind {
@@ -1232,5 +1371,108 @@ mod tests {
         assert!(starts.contains(&at("2026-12-15 10:00").and_utc()));
         assert!(!starts.contains(&at("2026-12-14 10:00").and_utc()));
         assert_eq!(app.event("s").unwrap().start, at("2026-12-07 10:00"));
+    }
+
+    #[test]
+    fn lengthening_then_enter_extends_end_only_and_esc_restores() {
+        let mut app = app_with(vec![ev("e", "2026-12-14 10:00", None)]);
+        pick(&mut app, "2026-12-14 10:00");
+        app.key(KeyEvent::new(event::KeyCode::Char('+'), event::KeyModifiers::SHIFT));
+        let o = &app.occs[app.sel.unwrap()];
+        assert_eq!(o.start, at("2026-12-14 10:00").and_utc());
+        assert_eq!(o.end, at("2026-12-14 11:15").and_utc());
+        assert_eq!(app.event("e").unwrap().end, at("2026-12-14 11:00"));
+        app.resize_key(Action::Open);
+        let e = app.event("e").unwrap();
+        assert_eq!((e.start, e.end), (at("2026-12-14 10:00"), at("2026-12-14 11:15")));
+        assert!(app.resizing.is_none());
+
+        pick(&mut app, "2026-12-14 10:00");
+        app.key(KeyEvent::new(event::KeyCode::Char('_'), event::KeyModifiers::SHIFT));
+        app.resize_key(Action::Back);
+        assert_eq!(app.event("e").unwrap().end, at("2026-12-14 11:15"));
+        assert_eq!(app.occs[app.sel.unwrap()].end, at("2026-12-14 11:15").and_utc());
+    }
+
+    #[test]
+    fn shortening_below_minimum_flashes_and_does_not_save() {
+        let mut app = app_with(vec![Event {
+            end: at("2026-12-14 10:15"),
+            ..ev("e", "2026-12-14 10:00", None)
+        }]);
+        pick(&mut app, "2026-12-14 10:00");
+        app.key(KeyEvent::new(event::KeyCode::Char('_'), event::KeyModifiers::SHIFT));
+        assert!(app.resizing.is_none());
+        assert!(app.status.as_ref().is_some_and(|(m, _)| m.contains("as short")));
+        assert_eq!(app.event("e").unwrap().end, at("2026-12-14 10:15"));
+    }
+
+    #[test]
+    fn resizing_one_meeting_of_a_series_asks_and_changes_only_that_one() {
+        let mut app = app_with(vec![ev("s", "2026-12-07 10:00", Some("FREQ=WEEKLY"))]);
+        pick(&mut app, "2026-12-14 10:00");
+        app.key(KeyEvent::new(event::KeyCode::Char('+'), event::KeyModifiers::SHIFT));
+        app.resize_key(Action::Open);
+        let Some(Dialog::Scope { pending, .. }) = app.dialog.take() else { panic!("no scope question") };
+        app.finish(pending, Scope::This);
+        app.refresh();
+        // The 14 Dec instance is longer; the series master stays 1h.
+        let o = app.occs.iter().find(|o| o.start == at("2026-12-14 10:00").and_utc()).expect("instance");
+        assert_eq!(o.end, at("2026-12-14 11:15").and_utc());
+        assert_eq!(app.event("s").unwrap().end, at("2026-12-07 11:00"));
+    }
+
+    #[test]
+    fn resize_refuses_all_day_guest_and_read_only() {
+        let mut all_day = ev("a", "2026-12-14 00:00", None);
+        all_day.end = at("2026-12-15 00:00");
+        all_day.all_day = true;
+        let mut app = app_with(vec![all_day]);
+        pick(&mut app, "2026-12-14 00:00");
+        // All-day occurrences may use days; pick by title if start differs.
+        if app.sel.is_none() {
+            app.sel = app.occs.iter().position(|o| o.event_id == "a");
+        }
+        app.key(KeyEvent::new(event::KeyCode::Char('+'), event::KeyModifiers::SHIFT));
+        assert!(app.resizing.is_none());
+        assert!(app.status.as_ref().is_some_and(|(m, _)| m.to_lowercase().contains("all-day")));
+
+        let mut guest = ev("g", "2026-12-14 10:00", None);
+        guest.organizer = Some("boss@example.com".into());
+        guest.attendees = vec![crate::model::Attendee {
+            email: "me@example.com".into(),
+            name: "Me".into(),
+            status: Partstat::Accepted,
+            me: true,
+        }];
+        let mut app = app_with(vec![guest]);
+        pick(&mut app, "2026-12-14 10:00");
+        assert!(app.event("g").unwrap().my_status().is_some());
+        app.key(KeyEvent::new(event::KeyCode::Char('+'), event::KeyModifiers::SHIFT));
+        assert!(app.resizing.is_none());
+        assert!(app.status.as_ref().is_some_and(|(m, _)| m.contains("guest") || m.contains("organizer")));
+
+        let mut store = Store::open_in_memory().unwrap();
+        let cal = Calendar {
+            id: "c".into(),
+            name: "Mine".into(),
+            color: "#89b4fa".into(),
+            enabled: true,
+            default: true,
+            account: "local".into(),
+            read_only: true,
+            remote: None,
+        };
+        store.save_calendar(&cal).unwrap();
+        store.apply(&Changes::new(vec![ev("r", "2026-12-14 10:00", None)], vec![])).unwrap();
+        let mut app = App::new(store);
+        app.zone = chrono_tz::UTC;
+        app.view = View::Week;
+        app.day = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
+        app.reload();
+        pick(&mut app, "2026-12-14 10:00");
+        app.key(KeyEvent::new(event::KeyCode::Char('+'), event::KeyModifiers::SHIFT));
+        assert!(app.resizing.is_none());
+        assert!(app.status.as_ref().is_some_and(|(m, _)| m.contains("read-only")));
     }
 }
