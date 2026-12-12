@@ -91,6 +91,7 @@ If the file has a mistake, Calinator keeps using the last good settings and tell
 | `a` | quick add · `A` full form |
 | `enter` | open event · `e` edit · `x` delete |
 | `shift+←→↑↓` or `M` | move the selected event: a day, or one row of time (a week in month view); `enter` saves, `esc` cancels |
+| `shift+=` / `shift+-` (`+` / `_`) | make the selected timed event 15 minutes longer or shorter (combine with move; one `enter` saves both) |
 | `ctrl+o` | in the event form: edit the title and notes in your `$EDITOR` |
 | `J` | join the video call |
 | `i` | invites: `y` yes, `m` maybe, `n` no |

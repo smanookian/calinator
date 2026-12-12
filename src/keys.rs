@@ -40,6 +40,8 @@ pub enum Action {
     MoveLater,
     MovePrevDay,
     MoveNextDay,
+    Longer,
+    Shorter,
     Join,
     Invites,
     Sync,
@@ -101,6 +103,8 @@ actions! {
     MoveLater "move_later" "Events" "Move event later" ["shift+down"];
     MovePrevDay "move_prev_day" "Events" "Move event a day back" ["shift+left"];
     MoveNextDay "move_next_day" "Events" "Move event a day ahead" ["shift+right"];
+    Longer "longer" "Events" "Make event longer" ["+"];
+    Shorter "shorter" "Events" "Make event shorter" ["_"];
     Delete "delete" "Events" "Delete event" ["x", "delete"];
     Join "join" "Events" "Join video call" ["J"];
     Invites "invites" "Events" "Invites" ["i"];
@@ -346,6 +350,16 @@ mod tests {
                 assert_eq!(k.conflict(c, i.action), None, "{} clashes on {c}", i.id);
             }
         }
+    }
+
+    #[test]
+    fn longer_and_shorter_use_plus_and_underscore() {
+        let k = Keymap::new(&HashMap::new());
+        // Shift+= produces '+'; Shift+- produces '_' (SHIFT stripped for Char).
+        assert_eq!(k.action(&ev(KeyCode::Char('+'), KeyModifiers::SHIFT)), Some(Action::Longer));
+        assert_eq!(k.action(&ev(KeyCode::Char('_'), KeyModifiers::SHIFT)), Some(Action::Shorter));
+        assert_eq!(Chord::from_event(&ev(KeyCode::Char('+'), KeyModifiers::SHIFT)), Chord::parse("+").unwrap());
+        assert_eq!(Chord::from_event(&ev(KeyCode::Char('_'), KeyModifiers::SHIFT)), Chord::parse("_").unwrap());
     }
 
     #[test]
