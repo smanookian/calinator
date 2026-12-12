@@ -990,11 +990,10 @@ fn status_bar(f: &mut Frame, app: &mut App, r: Rect) {
     let t = app.theme.clone();
     let buf = f.buffer_mut();
     fill(buf, r, t.status_bar);
-    let left = match (app.status.as_ref(), app.move_status(), app.resize_status()) {
-        (Some((msg, _)), _, _) => format!(" {msg}"),
-        (None, Some(moving), _) => format!(" {moving}"),
-        (None, None, Some(resizing)) => format!(" {resizing}"),
-        (None, None, None) => {
+    let left = match (app.status.as_ref(), app.move_status()) {
+        (Some((msg, _)), _) => format!(" {msg}"),
+        (None, Some(moving)) => format!(" {moving}"),
+        (None, None) => {
             // Text only: the status bar fill guarantees contrast for fg, not for colors.
             let mut parts: Vec<String> = if app.accounts.is_empty() {
                 vec!["● On this computer".into()]

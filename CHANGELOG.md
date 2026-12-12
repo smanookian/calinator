@@ -4,7 +4,7 @@ The section for a version is its release note on GitHub, and what Calinator show
 
 ## Unreleased
 
-- **Change event length from the keyboard:** `shift+=` (`+`) lengthens the selected timed event by 15 minutes, `shift+-` (`_`) shortens it. Start stays put; the end moves. It shows the new length right away; `enter` saves, `esc` cancels. A repeating event asks whether to change this one, the following or all, as when moving or editing.
+- **Change event length from the keyboard:** `shift+=` (`+`) lengthens the selected timed event by 15 minutes, `shift+-` (`_`) shortens it. Start stays put; the end moves. You can move and change length in the same preview; one `enter` saves both, `esc` cancels. A repeating event asks whether to change this one, the following or all, as when moving or editing.
 
 ## v0.2.4
 
