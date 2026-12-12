@@ -218,7 +218,8 @@ pub fn parse_time(text: &str) -> Option<NaiveTime> {
 
 /// A repeat typed in a form field: empty → no repeat; "every week",
 /// "every mon and wed", or a raw RRULE ("FREQ=…"). `None` when unreadable.
-pub fn parse_repeat(text: &str, day_first: bool) -> Option<Option<String>> {
+/// "until dec 1" without a year means the first Dec 1 from `start` on.
+pub fn parse_repeat(text: &str, start: NaiveDate, day_first: bool) -> Option<Option<String>> {
     let t = text.trim();
     if t.is_empty() || t.eq_ignore_ascii_case("never") || t.eq_ignore_ascii_case("none") {
         return Some(None);
@@ -240,7 +241,7 @@ pub fn parse_repeat(text: &str, day_first: bool) -> Option<Option<String>> {
         [] => {}
         [c, "times"] | ["for", c, "times"] => rule += &format!(";COUNT={}", c.parse::<u32>().ok()?),
         ["until", d @ ..] => {
-            let day = parse_date(&d.join(" "), NaiveDate::from_ymd_opt(2000, 1, 1)?, day_first)?;
+            let day = parse_date(&d.join(" "), start, day_first)?;
             rule += &format!(";UNTIL={}", day.format("%Y%m%d"));
         }
         _ => return None,
@@ -503,6 +504,13 @@ mod tests {
         assert_eq!(parse_date("25/12", now().date(), false), None);
         // Written-out months read the same either way.
         assert_eq!(parse_date("8 dec 2026", now().date(), true), d("2026-12-08"));
-        assert_eq!(parse_repeat("every week until 1/2 2027", true), Some(Some("FREQ=WEEKLY;UNTIL=20270201".into())));
+        assert_eq!(parse_repeat("every week until 1/2 2027", now().date(), true), Some(Some("FREQ=WEEKLY;UNTIL=20270201".into())));
+    }
+
+    #[test]
+    fn until_without_a_year_is_the_next_one_after_the_start() {
+        let start = d("2026-11-01").unwrap();
+        assert_eq!(parse_repeat("every week until dec 1", start, false), Some(Some("FREQ=WEEKLY;UNTIL=20261201".into())));
+        assert_eq!(parse_repeat("every week until feb 1", start, false), Some(Some("FREQ=WEEKLY;UNTIL=20270201".into())));
     }
 }

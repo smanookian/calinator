@@ -298,7 +298,8 @@ impl Form {
             // Unchanged: keep the exact rule (the text may not show every detail).
             self.orig_repeat.1.clone()
         } else {
-            quickadd::parse_repeat(self.text(Field::Repeat), df).ok_or("Repeat: try “every week”, “every mon and wed” or leave empty")?
+            quickadd::parse_repeat(self.text(Field::Repeat), sd, df)
+                .ok_or("Repeat: try “every week”, “every mon and wed” or leave empty")?
         };
         e.location = self.text(Field::Location).trim().to_string();
         let v = self.text(Field::Video).trim();

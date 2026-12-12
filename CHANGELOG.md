@@ -2,10 +2,11 @@
 
 The section for a version is its release note on GitHub, and what Calinator shows when you press `U`.
 
-## v0.2.5 (not released yet)
+## v0.2.5
 
 - **Change event length from the keyboard:** `+` (shift+=) makes the selected timed event 15 minutes longer, `_` (shift+-) shorter. The start stays, the end moves. It works together with moving: one `enter` saves both, `esc` cancels. A repeating event asks whether to change this one, the following or all (thanks @relston).
 - **Day first dates:** Settings → Dates switches to "8 Dec" and reads `6/7` as the 6th of July in quick add, date fields and the command line (`day_first = true` in the config file; thanks @croque-madame for the idea).
+- **Fixed:** in the event form, a repeat "until dec 1" without a year ended the series in the year 2000. It now means the next Dec 1 from the event's start.
 
 ## v0.2.4
 
