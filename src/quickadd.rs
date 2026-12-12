@@ -84,8 +84,9 @@ fn upcoming(today: NaiveDate, m: u32, d: u32) -> Option<NaiveDate> {
     if this >= today { Some(this) } else { NaiveDate::from_ymd_opt(today.year() + 1, m, d) }
 }
 
-/// A date from the start of `w`: returns tokens used.
-fn date(w: &[&str], today: NaiveDate) -> Option<(usize, NaiveDate)> {
+/// A date from the start of `w`: returns tokens used. `day_first`: "6/7"
+/// is the 6th of July (else June 7).
+fn date(w: &[&str], today: NaiveDate, day_first: bool) -> Option<(usize, NaiveDate)> {
     let first = *w.first()?;
     match first {
         "today" | "tonight" => return Some((1, today)),
@@ -111,9 +112,10 @@ fn date(w: &[&str], today: NaiveDate) -> Option<(usize, NaiveDate)> {
     if let Ok(d) = NaiveDate::parse_from_str(first, "%Y-%m-%d") {
         return Some((1, d));
     }
-    if let Some((m, d)) = first.split_once('/')
-        && let (Ok(m), Ok(d)) = (m.parse(), d.parse())
+    if let Some((a, b)) = first.split_once('/')
+        && let (Ok(a), Ok(b)) = (a.parse(), b.parse())
     {
+        let (m, d) = if day_first { (b, a) } else { (a, b) };
         return upcoming(today, m, d).map(|x| (1, x));
     }
     if let Some(m) = month(first)
@@ -195,11 +197,12 @@ fn times(w: &[&str]) -> Option<(usize, NaiveTime, Option<NaiveTime>)> {
     Some((skip + 1, start, None))
 }
 
-/// A date typed in a form field ("tomorrow", "nov 20", "2026-11-20").
-pub fn parse_date(text: &str, today: NaiveDate) -> Option<NaiveDate> {
+/// A date typed in a form field ("tomorrow", "nov 20", "20 nov", "2026-11-20",
+/// "11/20", or "20/11" when `day_first`).
+pub fn parse_date(text: &str, today: NaiveDate, day_first: bool) -> Option<NaiveDate> {
     let lower = text.trim().to_lowercase();
     let w: Vec<&str> = lower.split_whitespace().map(|x| x.trim_end_matches(',')).collect();
-    let (n, d) = date(&w, today)?;
+    let (n, d) = date(&w, today, day_first)?;
     // "nov 20 2027": a year after the date.
     match w.get(n).and_then(|y| y.parse::<i32>().ok()) {
         Some(y) if n + 1 == w.len() => NaiveDate::from_ymd_opt(y, d.month(), d.day()),
@@ -215,7 +218,7 @@ pub fn parse_time(text: &str) -> Option<NaiveTime> {
 
 /// A repeat typed in a form field: empty → no repeat; "every week",
 /// "every mon and wed", or a raw RRULE ("FREQ=…"). `None` when unreadable.
-pub fn parse_repeat(text: &str) -> Option<Option<String>> {
+pub fn parse_repeat(text: &str, day_first: bool) -> Option<Option<String>> {
     let t = text.trim();
     if t.is_empty() || t.eq_ignore_ascii_case("never") || t.eq_ignore_ascii_case("none") {
         return Some(None);
@@ -237,7 +240,7 @@ pub fn parse_repeat(text: &str) -> Option<Option<String>> {
         [] => {}
         [c, "times"] | ["for", c, "times"] => rule += &format!(";COUNT={}", c.parse::<u32>().ok()?),
         ["until", d @ ..] => {
-            let day = parse_date(&d.join(" "), NaiveDate::from_ymd_opt(2000, 1, 1)?)?;
+            let day = parse_date(&d.join(" "), NaiveDate::from_ymd_opt(2000, 1, 1)?, day_first)?;
             rule += &format!(";UNTIL={}", day.format("%Y%m%d"));
         }
         _ => return None,
@@ -353,7 +356,8 @@ fn repeat(w: &[&str]) -> Option<(usize, String)> {
     Some((i, format!("{};BYDAY={}", with("WEEKLY"), days.join(","))))
 }
 
-pub fn parse(input: &str, now: NaiveDateTime) -> Parsed {
+/// Quick add text. `day_first`: "6/7" is the 6th of July (else June 7).
+pub fn parse(input: &str, now: NaiveDateTime, day_first: bool) -> Parsed {
     let toks = tokenize(input);
     let words: Vec<&str> = toks.iter().map(|t| t.w.as_str()).collect();
     let today = now.date();
@@ -377,7 +381,7 @@ pub fn parse(input: &str, now: NaiveDateTime) -> Parsed {
         } else if let Some((n, m)) = length(rest).filter(|_| p.minutes.is_none()) {
             p.minutes = Some(m);
             take = n;
-        } else if let Some((n, d)) = date(if rest[0] == "on" { &rest[1..] } else { rest }, today).filter(|_| p.date.is_none()) {
+        } else if let Some((n, d)) = date(if rest[0] == "on" { &rest[1..] } else { rest }, today, day_first).filter(|_| p.date.is_none()) {
             p.date = Some(d);
             take = n + usize::from(rest[0] == "on");
         } else if let Some((n, s, e)) = times(rest).filter(|_| p.start.is_none()) {
@@ -446,47 +450,59 @@ mod tests {
 
     #[test]
     fn common_phrases() {
-        let p = parse("lunch with Sarah tomorrow 1pm", now());
+        let p = parse("lunch with Sarah tomorrow 1pm", now(), false);
         assert_eq!((p.title.as_str(), p.date, p.start, p.end), ("lunch with Sarah", d("2026-11-02"), t("13:00"), None));
 
-        let p = parse("dentist fri", now());
+        let p = parse("dentist fri", now(), false);
         assert_eq!((p.title.as_str(), p.date, p.start), ("dentist", d("2026-11-06"), None));
 
-        let p = parse("standup next mon 9:30", now());
+        let p = parse("standup next mon 9:30", now(), false);
         assert_eq!((p.title.as_str(), p.date, p.start), ("standup", d("2026-11-02"), t("09:30")));
 
-        let p = parse("review 3pm-4pm", now());
+        let p = parse("review 3pm-4pm", now(), false);
         assert_eq!((p.start, p.end), (t("15:00"), t("16:00")));
-        let p = parse("review 3-4pm on nov 20", now());
+        let p = parse("review 3-4pm on nov 20", now(), false);
         assert_eq!((p.title.as_str(), p.date, p.start, p.end), ("review", d("2026-11-20"), t("15:00"), t("16:00")));
-        let p = parse("call at 11am to 12:30pm", now());
+        let p = parse("call at 11am to 12:30pm", now(), false);
         assert_eq!((p.title.as_str(), p.start, p.end), ("call", t("11:00"), t("12:30")));
 
-        let p = parse("gym every monday 7am", now());
+        let p = parse("gym every monday 7am", now(), false);
         assert_eq!(
             (p.title.as_str(), p.rrule.as_deref(), p.date, p.start),
             ("gym", Some("FREQ=WEEKLY;BYDAY=MO"), d("2026-11-02"), t("07:00"))
         );
-        let p = parse("class every tue and thu 6pm for 90 min", now());
+        let p = parse("class every tue and thu 6pm for 90 min", now(), false);
         assert_eq!((p.title.as_str(), p.rrule.as_deref(), p.minutes), ("class", Some("FREQ=WEEKLY;BYDAY=TU,TH"), Some(90)));
-        let p = parse("trip dec 24 all day", now());
+        let p = parse("trip dec 24 all day", now(), false);
         assert_eq!((p.title.as_str(), p.date, p.all_day), ("trip", d("2026-12-24"), true));
-        let p = parse("rent every month", now());
+        let p = parse("rent every month", now(), false);
         assert_eq!(p.rrule.as_deref(), Some("FREQ=MONTHLY"));
-        let p = parse("1:1 every 2 weeks at 4", now());
+        let p = parse("1:1 every 2 weeks at 4", now(), false);
         assert_eq!((p.title.as_str(), p.rrule.as_deref(), p.start), ("1:1", Some("FREQ=WEEKLY;INTERVAL=2"), t("16:00")));
         // A bare "weekly" next to an "every …" is part of the title.
-        let p = parse("team weekly sync every tuesday 9am", now());
+        let p = parse("team weekly sync every tuesday 9am", now(), false);
         assert_eq!((p.title.as_str(), p.rrule.as_deref(), p.start), ("team weekly sync", Some("FREQ=WEEKLY;BYDAY=TU"), t("09:00")));
-        let p = parse("weekly review fri", now());
+        let p = parse("weekly review fri", now(), false);
         assert_eq!(p.rrule.as_deref(), Some("FREQ=WEEKLY"));
     }
 
     #[test]
     fn past_month_day_means_next_year_and_numbers_stay_in_title() {
-        let p = parse("party jan 5", now());
+        let p = parse("party jan 5", now(), false);
         assert_eq!(p.date, d("2027-01-05"));
-        let p = parse("buy 3 apples", now());
+        let p = parse("buy 3 apples", now(), false);
         assert_eq!((p.title.as_str(), p.start), ("buy 3 apples", None));
+    }
+
+    #[test]
+    fn slash_dates_follow_the_date_order_setting() {
+        // Issue #21: "06/07" is the 6th of July for day-first users.
+        assert_eq!(parse("lunch on 06/07", now(), true).date, d("2027-07-06"));
+        assert_eq!(parse("lunch on 06/07", now(), false).date, d("2027-06-07"));
+        assert_eq!(parse_date("25/12", now().date(), true), d("2026-12-25"));
+        assert_eq!(parse_date("25/12", now().date(), false), None);
+        // Written-out months read the same either way.
+        assert_eq!(parse_date("8 dec 2026", now().date(), true), d("2026-12-08"));
+        assert_eq!(parse_repeat("every week until 1/2 2027", true), Some(Some("FREQ=WEEKLY;UNTIL=20270201".into())));
     }
 }

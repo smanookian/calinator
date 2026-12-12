@@ -111,7 +111,8 @@ fn words(args: &[String], with_value: &[&str]) -> Vec<String> {
 }
 
 fn day(ctx: &Ctx, s: &str) -> Result<NaiveDate> {
-    quickadd::parse_date(s, ctx.today()).ok_or_else(|| format!("can't read the day “{s}”. Try today, fri, nov 20 or 2026-11-20"))
+    quickadd::parse_date(s, ctx.today(), ctx.settings.day_first)
+        .ok_or_else(|| format!("can't read the day “{s}”. Try today, fri, nov 20 or 2026-11-20"))
 }
 
 /// An occurrence as JSON, times with the user's zone offset.
@@ -186,7 +187,7 @@ fn print_list(ctx: &Ctx, occs: &[Occurrence], events: &[Event], json_out: bool) 
     for o in occs {
         let d = o.days.map(|(a, _)| a).unwrap_or_else(|| tz::local(o.start, ctx.zone).date());
         if last != Some(d) {
-            println!("{}", d.format("%A, %B %-d"));
+            println!("{}", d.format(if ctx.settings.day_first { "%A, %-d %B" } else { "%A, %B %-d" }));
             last = Some(d);
         }
         println!("{}", line(ctx, o, events));
@@ -240,7 +241,7 @@ fn events_create(ctx: &mut Ctx, args: &[String]) -> Result<()> {
         return Err(format!("“{}” is read-only", cal.name));
     }
     let now = tz::local(Utc::now(), ctx.zone);
-    let p = quickadd::parse(&text, now);
+    let p = quickadd::parse(&text, now, ctx.settings.day_first);
     if p.title.trim().is_empty() {
         return Err("the event needs a title".into());
     }
@@ -387,7 +388,7 @@ fn events_edit(ctx: &mut Ctx, args: &[String]) -> Result<()> {
 /// "tomorrow" or "for 45m". What is not said stays: the day, the length.
 fn retime(ctx: &Ctx, e: &mut Event, when: &str) -> Result<()> {
     let now = tz::local(Utc::now(), ctx.zone);
-    let p = quickadd::parse(when, now);
+    let p = quickadd::parse(when, now, ctx.settings.day_first);
     if p.date.is_none() && p.start.is_none() && p.minutes.is_none() && !p.all_day {
         return Err(format!("can't read the time “{when}”. Try fri 3pm, 3pm-4pm, dec 9 all day or for 45m"));
     }

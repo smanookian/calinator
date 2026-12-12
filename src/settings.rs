@@ -27,6 +27,9 @@ pub struct Settings {
     pub week_starts_monday: bool,
     /// 24-hour clock (else am/pm).
     pub clock_24h: bool,
+    /// Dates day first: "8 Dec", and "6/7" typed means the 6th of July
+    /// (else "Dec 8", and June 7).
+    pub day_first: bool,
     /// Rows per hour in day and week views (1, 2 or 4).
     pub rows_per_hour: u16,
     /// First hour shown when the day/week view opens.
@@ -79,6 +82,7 @@ impl Default for Settings {
             start_view: "last".into(),
             week_starts_monday: true,
             clock_24h: false,
+            day_first: false,
             rows_per_hour: 2,
             day_start_hour: 8,
             timezone: String::new(),

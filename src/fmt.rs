@@ -1,6 +1,21 @@
-//! Short text for times, shared by the app, reminders and the CLI.
+//! Short text for times and dates, shared by the app, reminders and the CLI.
 
-use chrono::{NaiveTime, Timelike};
+use chrono::{NaiveDate, NaiveTime, Timelike};
+
+/// "Dec 8" / "8 Dec" (`day_first`).
+pub fn month_day(d: NaiveDate, day_first: bool) -> String {
+    d.format(if day_first { "%-d %b" } else { "%b %-d" }).to_string()
+}
+
+/// "Tue Dec 8" / "Tue 8 Dec".
+pub fn weekday_day(d: NaiveDate, day_first: bool) -> String {
+    format!("{} {}", d.format("%a"), month_day(d, day_first))
+}
+
+/// "Dec 8, 2026" / "8 Dec 2026".
+pub fn day_year(d: NaiveDate, day_first: bool) -> String {
+    d.format(if day_first { "%-d %b %Y" } else { "%b %-d, %Y" }).to_string()
+}
 
 /// "9:30am" / "09:30".
 pub fn time_label(t: NaiveTime, h24: bool) -> String {

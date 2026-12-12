@@ -410,15 +410,17 @@ fn time_grid(f: &mut Frame, app: &mut App, area: Rect) {
     if app.view == View::Week && !app.settings.show_weekends {
         days.retain(|d| d.weekday().num_days_from_monday() < 5 || *d == app.day);
     }
+    let df = app.settings.day_first;
     let title = match app.view {
-        View::Day => app.day.format("%A, %B %-d, %Y").to_string(),
+        View::Day => app.day.format(if df { "%A, %-d %B %Y" } else { "%A, %B %-d, %Y" }).to_string(),
         _ => {
             let a = days[0];
             let b = *days.last().expect("days");
-            if a.month() == b.month() {
-                format!("Week {} · {} {} – {}, {}", a.iso_week().week(), a.format("%b"), a.day(), b.day(), b.year())
-            } else {
-                format!("Week {} · {} – {}", a.iso_week().week(), a.format("%b %-d"), b.format("%b %-d, %Y"))
+            let week = a.iso_week().week();
+            match (a.month() == b.month(), df) {
+                (true, false) => format!("Week {week} · {} {} – {}, {}", a.format("%b"), a.day(), b.day(), b.year()),
+                (true, true) => format!("Week {week} · {} – {} {}", a.day(), b.day(), b.format("%b %Y")),
+                (false, _) => format!("Week {week} · {} – {}", crate::fmt::month_day(a, df), crate::fmt::day_year(b, df)),
             }
         }
     };
@@ -754,7 +756,8 @@ fn month(f: &mut Frame, app: &mut App, area: Rect) {
 fn agenda(f: &mut Frame, app: &mut App, area: Rect) {
     let t = app.theme.clone();
     let (a, b) = app.visible_days();
-    let title = format!("Agenda · {} – {}", a.format("%b %-d"), (b - Duration::days(1)).format("%b %-d, %Y"));
+    let df = app.settings.day_first;
+    let title = format!("Agenda · {} – {}", crate::fmt::month_day(a, df), crate::fmt::day_year(b - Duration::days(1), df));
     let focused = app.focus == Focus::Main;
     let h = hints(app, &[(Action::QuickAdd, "add"), (Action::Open, "open"), (Action::Search, "search")]);
     let inner = pane(f, app, area, &title, &h, focused);
@@ -797,12 +800,13 @@ fn agenda(f: &mut Frame, app: &mut App, area: Rect) {
         let y = inner.y + (k - skip) as u16;
         match row {
             Row::Day(d) => {
+                let long = d.format(if app.settings.day_first { "%A, %-d %B" } else { "%A, %B %-d" });
                 let label = if *d == today {
-                    format!("Today · {}", d.format("%A, %B %-d"))
+                    format!("Today · {long}")
                 } else if *d == today + Duration::days(1) {
-                    format!("Tomorrow · {}", d.format("%A, %B %-d"))
+                    format!("Tomorrow · {long}")
                 } else {
-                    d.format("%A, %B %-d").to_string()
+                    long.to_string()
                 };
                 let fg = if *d == today { t.accent } else { t.fg };
                 put(buf, inner.x + 1, y, &label, inner.width.saturating_sub(2), Style::default().fg(c(fg)).add_modifier(Modifier::BOLD));
@@ -879,7 +883,7 @@ pub fn details_lines(app: &App, o: &Occurrence, e: &Event, width: u16) -> Vec<(S
     let zone = app.zone;
     let h24 = app.settings.clock_24h;
     let day = o.days.map(|(a, _)| a).unwrap_or(tz::local(o.start, zone).date());
-    out.push((format!("{} · {}", day.format("%a %b %-d, %Y"), span_label(o, zone, h24)), fg));
+    out.push((format!("{} {} · {}", day.format("%a"), crate::fmt::day_year(day, app.settings.day_first), span_label(o, zone, h24)), fg));
     if !o.all_day {
         let own = recur::event_zone(e, zone);
         if own != zone {

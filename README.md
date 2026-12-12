@@ -77,6 +77,8 @@ If the file has a mistake, Calinator keeps using the last good settings and tell
 "Family" = ["Water plants", "Take out recycling"]
 ```
 
+**Day first dates:** Settings → Dates (or `day_first = true` in the file) shows dates as "8 Dec" and reads `6/7` in quick add and date fields as the 6th of July. Written months ("8 dec", "dec 8") work either way.
+
 **Transparent background:** Settings → Transparent background (or `transparent = true` in the file) leaves the theme's background out, so your terminal's own background, transparency or blur shows through. Dialogs stay solid.
 
 | Key | Action |

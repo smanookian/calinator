@@ -436,14 +436,8 @@ impl App {
             self.flash("You're a guest here: only the organizer can move it");
             return false;
         }
-        self.moving = Some(Moving {
-            event_id: o.event_id.clone(),
-            start: o.start,
-            minutes: 0,
-            days: 0,
-            end_delta_minutes: 0,
-            length_first: false,
-        });
+        self.moving =
+            Some(Moving { event_id: o.event_id.clone(), start: o.start, minutes: 0, days: 0, end_delta_minutes: 0, length_first: false });
         true
     }
 
@@ -473,14 +467,8 @@ impl App {
             self.flash("All-day events change length in the form (end day)");
             return false;
         }
-        self.moving = Some(Moving {
-            event_id: o.event_id.clone(),
-            start: o.start,
-            minutes: 0,
-            days: 0,
-            end_delta_minutes: 0,
-            length_first: true,
-        });
+        self.moving =
+            Some(Moving { event_id: o.event_id.clone(), start: o.start, minutes: 0, days: 0, end_delta_minutes: 0, length_first: true });
         true
     }
 
@@ -490,19 +478,14 @@ impl App {
         let o = self.occs.get(self.sel?)?;
         let title = self.event(&o.event_id).map(|e| e.title.as_str()).unwrap_or_default();
         let h24 = self.settings.clock_24h;
-        let day = |d: NaiveDate| d.format("%a %b %-d").to_string();
+        let day = |d: NaiveDate| crate::fmt::weekday_day(d, self.settings.day_first);
+        let length = format!("{}/{} 15 min", self.keys.hint(Action::Longer), self.keys.hint(Action::Shorter));
         // Started with +/_ and start not shifted yet: lengthening copy (arrows still move).
         if m.length_first && m.minutes == 0 && m.days == 0 {
             let start = tz::local(o.start, self.zone);
             let end = tz::local(o.end, self.zone);
-            let when = format!(
-                "{}–{}",
-                crate::fmt::time_label(start.time(), h24),
-                crate::fmt::time_label(end.time(), h24)
-            );
-            return Some(format!(
-                "Lengthening “{title}” · {when} · +/− 15 min · ←→↑↓ move · enter saves · esc cancels"
-            ));
+            let when = format!("{}–{}", crate::fmt::time_label(start.time(), h24), crate::fmt::time_label(end.time(), h24));
+            return Some(format!("Changing the length of “{title}” · {when} · {length} · ←→↑↓ move · enter saves · esc cancels"));
         }
         let (when, vertical) = match o.days {
             Some((a, _)) => (day(a), String::new()),
@@ -510,17 +493,11 @@ impl App {
                 let l = tz::local(o.start, self.zone);
                 let end = tz::local(o.end, self.zone);
                 let v = if self.view == View::Month { "a week".into() } else { format!("{} min", self.slot_minutes()) };
-                let span = format!(
-                    "{}–{}",
-                    crate::fmt::time_label(l.time(), h24),
-                    crate::fmt::time_label(end.time(), h24)
-                );
+                let span = format!("{}–{}", crate::fmt::time_label(l.time(), h24), crate::fmt::time_label(end.time(), h24));
                 (format!("{} {span}", day(l.date())), format!(" · ↑↓ {v}"))
             }
         };
-        Some(format!(
-            "Moving “{title}” to {when} · ←→ a day{vertical} · +/− 15 min · enter saves · esc cancels"
-        ))
+        Some(format!("Moving “{title}” to {when} · ←→ a day{vertical} · {length} · enter saves · esc cancels"))
     }
 
     /// Moves the event being moved; the cursor follows it.
@@ -1396,10 +1373,7 @@ mod tests {
 
     #[test]
     fn shortening_below_minimum_flashes_and_does_not_save() {
-        let mut app = app_with(vec![Event {
-            end: at("2026-12-14 10:15"),
-            ..ev("e", "2026-12-14 10:00", None)
-        }]);
+        let mut app = app_with(vec![Event { end: at("2026-12-14 10:15"), ..ev("e", "2026-12-14 10:00", None) }]);
         pick(&mut app, "2026-12-14 10:00");
         app.key(KeyEvent::new(event::KeyCode::Char('_'), event::KeyModifiers::SHIFT));
         assert!(app.moving.is_none());
@@ -1439,12 +1413,8 @@ mod tests {
 
         let mut guest = ev("g", "2026-12-14 10:00", None);
         guest.organizer = Some("boss@example.com".into());
-        guest.attendees = vec![crate::model::Attendee {
-            email: "me@example.com".into(),
-            name: "Me".into(),
-            status: Partstat::Accepted,
-            me: true,
-        }];
+        guest.attendees =
+            vec![crate::model::Attendee { email: "me@example.com".into(), name: "Me".into(), status: Partstat::Accepted, me: true }];
         let mut app = app_with(vec![guest]);
         pick(&mut app, "2026-12-14 10:00");
         assert!(app.event("g").unwrap().my_status().is_some());

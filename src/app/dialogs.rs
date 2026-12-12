@@ -179,8 +179,9 @@ pub struct Form {
     orig_repeat: (String, Option<String>),
 }
 
-fn date_text(d: chrono::NaiveDate) -> String {
-    d.format("%b %-d %Y").to_string().to_lowercase()
+/// A date for a form field, in the order the user reads and types dates.
+fn date_text(d: chrono::NaiveDate, day_first: bool) -> String {
+    d.format(if day_first { "%-d %b %Y" } else { "%b %-d %Y" }).to_string().to_lowercase()
 }
 
 impl Form {
@@ -204,16 +205,16 @@ impl Form {
     }
 
     fn build(app: &App, e: Event, target: Option<Target>, series: Option<Event>) -> Self {
-        let h24 = app.settings.clock_24h;
+        let (h24, df) = (app.settings.clock_24h, app.settings.day_first);
         let rule = series.as_ref().and_then(|s| s.rrule.clone()).or_else(|| e.rrule.clone());
         let end_day = if e.all_day { e.end.date() - Duration::days(1) } else { e.end.date() };
         let guests: Vec<String> = e.attendees.iter().filter(|a| !a.me).map(|a| a.email.clone()).collect();
         let text = |f: Field| -> String {
             match f {
                 Field::Title => e.title.clone(),
-                Field::StartDay => date_text(e.start.date()),
+                Field::StartDay => date_text(e.start.date(), df),
                 Field::StartTime => time_label(e.start.time(), h24),
-                Field::EndDay => date_text(end_day.max(e.start.date())),
+                Field::EndDay => date_text(end_day.max(e.start.date()), df),
                 Field::EndTime => time_label(e.end.time(), h24),
                 Field::Zone => {
                     if e.all_day {
@@ -263,8 +264,9 @@ impl Form {
             return Err(format!("“{}” is read-only", cal.name));
         }
         e.calendar = cal.id.clone();
-        let sd = quickadd::parse_date(self.text(Field::StartDay), today).ok_or("Start day: try “nov 3 2026” or “tomorrow”")?;
-        let ed = quickadd::parse_date(self.text(Field::EndDay), today).ok_or("End day: try “nov 3 2026” or “tomorrow”")?;
+        let df = app.settings.day_first;
+        let sd = quickadd::parse_date(self.text(Field::StartDay), today, df).ok_or("Start day: try “nov 3 2026” or “tomorrow”")?;
+        let ed = quickadd::parse_date(self.text(Field::EndDay), today, df).ok_or("End day: try “nov 3 2026” or “tomorrow”")?;
         e.all_day = self.all_day;
         if self.all_day {
             if ed < sd {
@@ -296,7 +298,7 @@ impl Form {
             // Unchanged: keep the exact rule (the text may not show every detail).
             self.orig_repeat.1.clone()
         } else {
-            quickadd::parse_repeat(self.text(Field::Repeat)).ok_or("Repeat: try “every week”, “every mon and wed” or leave empty")?
+            quickadd::parse_repeat(self.text(Field::Repeat), df).ok_or("Repeat: try “every week”, “every mon and wed” or leave empty")?
         };
         e.location = self.text(Field::Location).trim().to_string();
         let v = self.text(Field::Video).trim();
@@ -525,7 +527,7 @@ pub fn key(app: &mut App, k: KeyEvent) {
         },
         Dialog::GoTo { mut input } => match k.code {
             KeyCode::Esc => None,
-            KeyCode::Enter => match quickadd::parse_date(&input.text, app.today()) {
+            KeyCode::Enter => match quickadd::parse_date(&input.text, app.today(), app.settings.day_first) {
                 Some(d) => {
                     app.go_to(d);
                     None
@@ -669,7 +671,7 @@ pub fn quick_event(app: &App, text: &str) -> Result<Event, String> {
             None => words.push(w),
         }
     }
-    let p = quickadd::parse(&words.join(" "), now);
+    let p = quickadd::parse(&words.join(" "), now, app.settings.day_first);
     if p.title.trim().is_empty() {
         return Err("Add a title".into());
     }
@@ -844,7 +846,7 @@ fn preview(app: &App, text: &str) -> String {
     match quick_event(app, text) {
         Err(m) => m,
         Ok(e) => {
-            let mut s = format!("“{}” · {}", e.title, e.start.format("%a %b %-d"));
+            let mut s = format!("“{}” · {}", e.title, crate::fmt::weekday_day(e.start.date(), app.settings.day_first));
             if e.all_day {
                 s += " · all day";
             } else {
@@ -1011,10 +1013,12 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 let bg = if active { t.selection } else { t.dialog_bg };
                 fill(f.buffer_mut(), Rect { x: r.x, y, width: r.width, height: 1 }, bg);
                 let local = tz::local(o.start, app.zone);
+                let df = app.settings.day_first;
+                let with_year = |d: chrono::NaiveDate| format!("{} {}", crate::fmt::weekday_day(d, df), d.format("%Y"));
                 let when = o
                     .days
-                    .map(|(a, _)| a.format("%a %b %-d %Y").to_string())
-                    .unwrap_or_else(|| format!("{} {}", local.format("%a %b %-d %Y"), time_label(local.time(), app.settings.clock_24h)));
+                    .map(|(a, _)| with_year(a))
+                    .unwrap_or_else(|| format!("{} {}", with_year(local.date()), time_label(local.time(), app.settings.clock_24h)));
                 let title = app.event(&o.event_id).map(|e| e.title.clone()).unwrap_or_default();
                 let st = Style::default().fg(c(if active { t.selection_fg } else { t.fg })).bg(c(bg));
                 put(f.buffer_mut(), r.x + 1, y, &title, r.width.saturating_sub(24), st);
@@ -1046,8 +1050,12 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 put(f.buffer_mut(), r.x + 1, y, &e.title, r.width.saturating_sub(2), st.add_modifier(Modifier::BOLD));
                 let local = tz::local(o.start, app.zone);
                 let from = e.organizer.clone().unwrap_or_default();
-                let mut line =
-                    format!("{} · {} · from {}", local.format("%a %b %-d"), span_label(o, app.zone, app.settings.clock_24h), from);
+                let mut line = format!(
+                    "{} · {} · from {}",
+                    crate::fmt::weekday_day(local.date(), app.settings.day_first),
+                    span_label(o, app.zone, app.settings.clock_24h),
+                    from
+                );
                 if let Some(s) = e.my_status().filter(|s| *s != Partstat::NeedsAction) {
                     line = format!("{line} · you said {}", s.label());
                 }

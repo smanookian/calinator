@@ -90,6 +90,7 @@ enum Row {
     StartView,
     WeekStart,
     Clock,
+    Dates,
     RowsPerHour,
     DayStart,
     Zone,
@@ -138,6 +139,7 @@ fn rows(app: &App) -> Vec<Row> {
         Row::StartView,
         Row::WeekStart,
         Row::Clock,
+        Row::Dates,
         Row::RowsPerHour,
         Row::DayStart,
         Row::Zone,
@@ -179,6 +181,7 @@ fn label(app: &App, r: Row) -> (String, String) {
         }
         Row::WeekStart => ("Week starts on".into(), if s.week_starts_monday { "Monday".into() } else { "Sunday".into() }),
         Row::Clock => ("Clock".into(), if s.clock_24h { "24-hour".into() } else { "12-hour (am/pm)".into() }),
+        Row::Dates => ("Dates".into(), if s.day_first { "Day first: 8 Dec, 8/12".into() } else { "Month first: Dec 8, 12/8".into() }),
         Row::RowsPerHour => ("Rows per hour".into(), s.rows_per_hour.to_string()),
         Row::DayStart => ("Day view starts at".into(), format!("{}:00", s.day_start_hour)),
         Row::Zone => {
@@ -226,6 +229,7 @@ fn change(app: &mut App, ui: &mut SettingsUi, r: Row, d: i32) -> Option<Dialog> 
         }
         Row::WeekStart => s.week_starts_monday = !s.week_starts_monday,
         Row::Clock => s.clock_24h = !s.clock_24h,
+        Row::Dates => s.day_first = !s.day_first,
         Row::RowsPerHour => s.rows_per_hour = cycle(&[1, 2, 4], s.rows_per_hour, d),
         Row::DayStart => s.day_start_hour = (s.day_start_hour as i32 + d).rem_euclid(24) as u32,
         Row::Zone | Row::SecondZone => {

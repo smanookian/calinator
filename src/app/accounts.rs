@@ -503,7 +503,10 @@ pub fn draw(f: &mut Frame, app: &App, ui: &AccountsUi) {
                 pick(f, r, y, &format!("{} · {}", a.name, a.kind.label()), i == *sel);
                 let status = match (&a.error, a.last_sync) {
                     (Some(e), _) => format!("⚠ {e}"),
-                    (None, Some(t)) => format!("● synced {}", crate::tz::local(t, app.zone).format("%b %-d %H:%M")),
+                    (None, Some(t)) => {
+                        let l = crate::tz::local(t, app.zone);
+                        format!("● synced {} {}", crate::fmt::month_day(l.date(), app.settings.day_first), l.format("%H:%M"))
+                    }
                     (None, None) if app.syncing => "↻ loading your calendars… this can take a minute".into(),
                     (None, None) => "↻ not synced yet".into(),
                 };
@@ -687,7 +690,9 @@ pub fn draw_conflicts(f: &mut Frame, app: &App, sel: usize) {
         fill(f.buffer_mut(), Rect { x: r.x, y, width: r.width, height: 2 }, bg);
         let st = Style::default().fg(c(if active { t.selection_fg } else { t.fg })).bg(c(bg));
         put(f.buffer_mut(), r.x + 1, y, &cf.title, r.width.saturating_sub(20), st.add_modifier(Modifier::BOLD));
-        put_right(f.buffer_mut(), r.x + r.width, y, &crate::tz::local(cf.at, app.zone).format("%b %-d %H:%M").to_string(), 16, st);
+        let at = crate::tz::local(cf.at, app.zone);
+        let at = format!("{} {}", crate::fmt::month_day(at.date(), app.settings.day_first), at.format("%H:%M"));
+        put_right(f.buffer_mut(), r.x + r.width, y, &at, 16, st);
         put(f.buffer_mut(), r.x + 1, y + 1, &fit(&cf.note, r.width as usize - 2), r.width.saturating_sub(2), st);
     }
 }
