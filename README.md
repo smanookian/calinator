@@ -13,7 +13,8 @@ A modern calendar for the terminal, for Linux and macOS.
 - **Reminders** as desktop notifications, on Linux also when the app is closed.
 - **Invites:** answer yes / maybe / no. Before guests get an email, Calinator asks you.
 - **Good-looking themes:** many built in, and one that follows your Omarchy theme live if you use Omarchy. Every theme passes a contrast test.
-- **Keyboard first,** mouse works too. Every key can be changed. Every setting is in the app.
+- **Keyboard first,** mouse works too. Move an event with `shift+arrows` and change its length with `+` / `_`. Every key can be changed. Every setting is in the app.
+- **Your date order:** "Dec 8" or "8 Dec", and `6/7` read as June 7 or July 6 (Settings → Dates).
 - **For scripts and status bars:** a CLI with JSON output and `calinator --bar` for Waybar.
 - **.ics files and webcal links:** import a file, or subscribe to a link (refreshed every hour).
 
@@ -166,9 +167,9 @@ Press `@` to add an account. Changes sync both ways about every 30 seconds while
 - **iCloud:** make an app-specific password at [account.apple.com](https://account.apple.com) (Sign-In and Security → App-Specific Passwords), then enter your Apple ID and that password.
 - **CalDAV** (Fastmail, Nextcloud, mailbox.org, Radicale…): the server address, your user name and password.
 - **Google:** sign in once in the browser.
-- **Outlook / Microsoft 365** (work, school, or a personal outlook.com / hotmail account): sign in once in the browser. If your organization only allows apps an admin approved, the sign-in page says so and an admin has to allow Calinator once. Outlook keeps one reminder per event (the earliest), can't hold every kind of repeat (Calinator tells you when one won't fit), and emails a meeting's guests itself when its organizer changes it.
+- **Outlook / Microsoft 365** (work, school, or a personal outlook.com / hotmail account): sign in once in the browser. Calinator is a verified Microsoft publisher app (Manookian LLC). If your organization only allows apps an admin approved, the sign-in page says so and an admin has to allow Calinator once. Outlook keeps one reminder per event (the earliest), can't hold every kind of repeat (Calinator tells you when one won't fit), and emails a meeting's guests itself when its organizer changes it.
 
-Passwords and sign-ins live in the system keyring, never in Calinator's files. Calendar data goes only between your computer and your calendar service.
+Passwords and sign-ins live in the system keyring (the Keychain on macOS), never in Calinator's files. Calendar data goes only between your computer and your calendar service. Privacy policy: [stevinator.com/privacy](https://stevinator.com/privacy#calinator).
 
 **Offline?** Changes wait and go up later. **Changed in two places?** The server's version wins, and yours is kept: press `!` to see it and bring it back.
 
