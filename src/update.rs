@@ -37,6 +37,13 @@ pub struct Release {
     sha_url: String,
 }
 
+#[cfg(test)]
+impl Release {
+    pub fn with_notes(version: &str, notes: Vec<String>) -> Self {
+        Release { version: version.into(), notes, tar_url: String::new(), sha_url: String::new() }
+    }
+}
+
 /// Why Calinator can't replace itself, and what to run instead.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Manual {

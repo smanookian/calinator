@@ -1445,4 +1445,45 @@ mod tests {
         assert!(app.moving.is_none());
         assert!(app.status.as_ref().is_some_and(|(m, _)| m.contains("read-only")));
     }
+
+    /// The screen as text rows after drawing the open dialog.
+    fn screen(app: &mut App, w: u16, h: u16) -> Vec<String> {
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+        t.draw(|f| dialogs::draw(f, app)).unwrap();
+        let buf = t.backend().buffer();
+        (0..h).map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect()).collect()
+    }
+
+    #[test]
+    fn update_window_fits_its_text_and_scrolls_long_notes() {
+        let cmd = "curl -fsSL https://raw.githubusercontent.com/smanookian/calinator/main/install.sh | sh";
+        let manual = || {
+            dialogs::UpdateState::Manual(crate::update::Manual {
+                why: "Calinator can't find its own program file.".into(),
+                cmd: cmd.into(),
+            })
+        };
+        let notes: Vec<String> =
+            (1..=30).map(|i| format!("• Change number {i}: something new that is long enough to wrap onto a second line here")).collect();
+        let mut app = app_with(vec![]);
+        for (w, h) in [(120, 50), (120, 200), (60, 20)] {
+            app.dialog =
+                Some(Dialog::Update { rel: crate::update::Release::with_notes("9.9.9", notes.clone()), state: manual(), scroll: 0 });
+            let rows = screen(&mut app, w, h);
+            // The whole command shows, inside the box: its rows end before the bottom border.
+            let first = rows.iter().position(|r| r.contains("curl -fsSL")).expect("command shown");
+            let border = (first..rows.len()).find(|&y| rows[y].contains('╰') || rows[y].contains('└')).expect("bottom border");
+            let shown: String = rows[first..border].iter().map(|r| r.split('│').nth(1).unwrap_or("")).collect::<String>().replace(' ', "");
+            assert_eq!(shown, cmd.replace(' ', ""), "{w}x{h}");
+            assert!(rows.iter().any(|r| r.contains("Change number 1:")), "{w}x{h}: first note shown");
+            // Notes that don't fit scroll; when they all fit there is nothing to scroll.
+            let all_fit = rows.iter().any(|r| r.contains("Change number 30:"));
+            assert_eq!(rows.iter().any(|r| r.contains("↓ more")), !all_fit, "{w}x{h}");
+        }
+        // Down scrolls to the end, and not past it.
+        app.dialog = Some(Dialog::Update { rel: crate::update::Release::with_notes("9.9.9", notes), state: manual(), scroll: 1000 });
+        let rows = screen(&mut app, 60, 20);
+        assert!(rows.iter().any(|r| r.contains("↑ more")));
+        assert!(rows.iter().any(|r| r.contains("line here")));
+    }
 }

@@ -2,6 +2,10 @@
 
 The section for a version is its release note on GitHub, and what Calinator shows when you press `U`.
 
+## v0.2.6 (not released yet)
+
+- **The update window fits its text:** it grows with what's new and the lines under it (a long install command wraps instead of being cut off). On a small screen the notes scroll with ↑↓, and the install command always stays in view.
+
 ## v0.2.5
 
 - **Change event length from the keyboard:** `+` (shift+=) makes the selected timed event 15 minutes longer, `_` (shift+-) shorter. The start stays, the end moves. It works together with moving: one `enter` saves both, `esc` cancels. A repeating event asks whether to change this one, the following or all (thanks @relston).

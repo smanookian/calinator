@@ -71,6 +71,8 @@ pub enum Dialog {
     Update {
         rel: crate::update::Release,
         state: UpdateState,
+        /// First line of the notes shown, when they don't all fit.
+        scroll: usize,
     },
 }
 
@@ -90,7 +92,63 @@ impl Dialog {
             Ok(_) => UpdateState::Ready,
             Err(m) => UpdateState::Manual(m),
         };
-        Dialog::Update { rel, state }
+        Dialog::Update { rel, state, scroll: 0 }
+    }
+}
+
+/// The update window for a screen size: notes and the rows under them,
+/// wrapped to the box; the box grows with them, and when the screen is too
+/// short only the notes scroll (the rows under them always show).
+struct UpdateLayout {
+    notes: Vec<String>,
+    /// Rows under the notes: text, and whether it stands out (accent).
+    foot: Vec<(String, bool)>,
+    /// Note rows that fit.
+    shown: usize,
+    w: u16,
+    h: u16,
+}
+
+impl UpdateLayout {
+    /// Rows around the text: borders, title bar, the "You have…" line, the gap
+    /// before the rows under the notes, and the padding row at the bottom.
+    const CHROME: usize = 6;
+
+    fn new(rel: &crate::update::Release, state: &UpdateState, area: Rect) -> Self {
+        let w = 72u16.min(area.width.saturating_sub(4));
+        // Inside the borders and their one-column padding.
+        let text_w = (w.saturating_sub(4) as usize).max(10);
+        let mut notes = Vec::new();
+        for n in &rel.notes {
+            // Bullet lines continue indented.
+            let (lead, text) = n.strip_prefix("• ").map_or(("", n.as_str()), |t| ("• ", t));
+            let more = if lead.is_empty() { "" } else { "  " };
+            for (k, l) in super::draw::wrap(text, text_w.saturating_sub(lead.len()).max(10)).into_iter().enumerate() {
+                notes.push(format!("{}{l}", if k == 0 { lead } else { more }));
+            }
+        }
+        let mut foot = Vec::new();
+        let mut say = |s: &str, accent: bool| foot.extend(super::draw::wrap(s, text_w).into_iter().map(|l| (l, accent)));
+        match state {
+            UpdateState::Ready => say("The download is checked before it replaces this program.", false),
+            UpdateState::Installing => say("Downloading and checking…", true),
+            UpdateState::Done(p) => say(&format!("Installed in {}.", p.display()), true),
+            UpdateState::Manual(m) => {
+                say(&m.why, false);
+                // The command has no spaces to wrap at: cut it into rows (`c` copies it whole).
+                let chars: Vec<char> = m.cmd.chars().collect();
+                foot.extend(chars.chunks(text_w).map(|c| (c.iter().collect(), true)));
+            }
+            UpdateState::Failed(e) => say(&format!("⚠ {e}"), true),
+        }
+        let room = (area.height.saturating_sub(2) as usize).saturating_sub(Self::CHROME + foot.len()).max(1);
+        let shown = notes.len().min(room);
+        let h = (shown + foot.len() + Self::CHROME) as u16;
+        UpdateLayout { notes, foot, shown, w, h }
+    }
+
+    fn max_scroll(&self) -> usize {
+        self.notes.len() - self.shown
     }
 }
 
@@ -610,35 +668,56 @@ pub fn key(app: &mut App, k: KeyEvent) {
             }
             None
         }
-        Dialog::Update { rel, state } => match (state, k.code) {
-            (UpdateState::Ready | UpdateState::Failed(_), KeyCode::Enter | KeyCode::Char('i')) => {
-                app.install_update(rel.clone());
-                Some(Dialog::Update { rel, state: UpdateState::Installing })
+        Dialog::Update { rel, state, scroll } => {
+            // ↑↓ scroll the notes when they don't fit (same layout as drawn).
+            let step: isize = if app.keys.is(Action::Down, &k) {
+                1
+            } else if app.keys.is(Action::Up, &k) {
+                -1
+            } else if app.keys.is(Action::PageDown, &k) {
+                10
+            } else if app.keys.is(Action::PageUp, &k) {
+                -10
+            } else {
+                0
+            };
+            if step != 0 {
+                let (w, h) = crossterm::terminal::size().unwrap_or((80, 24));
+                let max = UpdateLayout::new(&rel, &state, Rect::new(0, 0, w, h)).max_scroll();
+                let scroll = scroll.saturating_add_signed(step).min(max);
+                app.dialog = Some(Dialog::Update { rel, state, scroll });
+                return;
             }
-            (UpdateState::Ready, KeyCode::Char('s')) => {
-                crate::update::skip(&rel.version);
-                app.update = None;
-                app.flash(format!("Skipped v{}. Settings → Check for updates now shows it again", rel.version));
-                None
+            match (state, k.code) {
+                (UpdateState::Ready | UpdateState::Failed(_), KeyCode::Enter | KeyCode::Char('i')) => {
+                    app.install_update(rel.clone());
+                    Some(Dialog::Update { rel, state: UpdateState::Installing, scroll })
+                }
+                (UpdateState::Ready, KeyCode::Char('s')) => {
+                    crate::update::skip(&rel.version);
+                    app.update = None;
+                    app.flash(format!("Skipped v{}. Settings → Check for updates now shows it again", rel.version));
+                    None
+                }
+                (UpdateState::Done(path), KeyCode::Enter | KeyCode::Char('r')) => {
+                    app.restart = Some(path);
+                    app.quit = true;
+                    None
+                }
+                (UpdateState::Manual(m), KeyCode::Char('c')) => {
+                    app.flash(match copy(&m.cmd) {
+                        Copied::Clipboard => "Command copied",
+                        Copied::Terminal => "Command sent to your terminal's clipboard",
+                        Copied::Failed => "Could not copy: select the command with the mouse",
+                    });
+                    Some(Dialog::Update { rel, state: UpdateState::Manual(m), scroll })
+                }
+                // Installing keeps the dialog open: the result lands in it.
+                (UpdateState::Installing, _) => Some(Dialog::Update { rel, state: UpdateState::Installing, scroll }),
+                (state, _) if !back => Some(Dialog::Update { rel, state, scroll }),
+                _ => None,
             }
-            (UpdateState::Done(path), KeyCode::Enter | KeyCode::Char('r')) => {
-                app.restart = Some(path);
-                app.quit = true;
-                None
-            }
-            (UpdateState::Manual(m), KeyCode::Char('c')) => {
-                app.flash(match copy(&m.cmd) {
-                    Copied::Clipboard => "Command copied",
-                    Copied::Terminal => "Command sent to your terminal's clipboard",
-                    Copied::Failed => "Could not copy: select the command with the mouse",
-                });
-                Some(Dialog::Update { rel, state: UpdateState::Manual(m) })
-            }
-            // Installing keeps the dialog open: the result lands in it.
-            (UpdateState::Installing, _) => Some(Dialog::Update { rel, state: UpdateState::Installing }),
-            (state, _) if !back => Some(Dialog::Update { rel, state }),
-            _ => None,
-        },
+        }
         Dialog::Quit => match k.code {
             KeyCode::Char('y') | KeyCode::Enter => {
                 app.quit = true;
@@ -1099,7 +1178,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             put(f.buffer_mut(), r.x, r.y + 1, "It asks GitHub for the version number, nothing else.", r.width, muted);
             put(f.buffer_mut(), r.x, r.y + 2, "You decide each time whether to install.", r.width, muted);
         }
-        Dialog::Update { rel, state } => {
+        Dialog::Update { rel, state, scroll } => {
             let hints = match state {
                 UpdateState::Ready => "enter install  s skip  esc later",
                 UpdateState::Installing => "installing…",
@@ -1107,30 +1186,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 UpdateState::Manual(_) => "c copy  esc close",
                 UpdateState::Failed(_) => "enter try again  esc close",
             };
-            // Notes wrapped to the dialog; bullet lines continue indented.
-            let w = 72u16.min(f.area().width.saturating_sub(4)).saturating_sub(2) as usize;
-            let mut lines: Vec<String> = Vec::new();
-            for n in &rel.notes {
-                let (lead, text) = n.strip_prefix("• ").map_or(("", n.as_str()), |t| ("• ", t));
-                for (k, l) in super::draw::wrap(text, w.saturating_sub(lead.len()).max(10)).into_iter().enumerate() {
-                    lines.push(format!(
-                        "{}{l}",
-                        if k == 0 {
-                            lead
-                        } else if lead.is_empty() {
-                            ""
-                        } else {
-                            "  "
-                        }
-                    ));
-                }
-                if n.is_empty() {
-                    lines.push(String::new());
-                }
-            }
-            // Below the notes: a blank row and up to two rows (reason and command).
-            lines.truncate(f.area().height.saturating_sub(11) as usize);
-            let r = frame(f, app, 72, lines.len() as u16 + 7, &format!("Calinator v{} is out", rel.version), hints);
+            let l = UpdateLayout::new(rel, state, f.area());
+            let top = (*scroll).min(l.max_scroll());
+            let hints = if l.max_scroll() > 0 { format!("↑↓ scroll  {hints}") } else { hints.to_string() };
+            let r = frame(f, app, l.w, l.h, &format!("Calinator v{} is out", rel.version), &hints);
             let buf = f.buffer_mut();
             put(
                 buf,
@@ -1140,20 +1199,23 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 r.width,
                 accent.add_modifier(Modifier::BOLD),
             );
-            for (k, l) in lines.iter().enumerate() {
-                put(buf, r.x, r.y + k as u16, l, r.width, fg);
-            }
-            let y = r.y + lines.len() as u16 + 1;
-            match state {
-                UpdateState::Ready => put(buf, r.x, y, "The download is checked before it replaces this program.", r.width, muted),
-                UpdateState::Installing => put(buf, r.x, y, "Downloading and checking…", r.width, accent),
-                UpdateState::Done(p) => put(buf, r.x, y, &format!("Installed in {}.", p.display()), r.width, accent),
-                UpdateState::Manual(m) => {
-                    put(buf, r.x, y, &m.why, r.width, muted);
-                    put(buf, r.x, y + 1, &m.cmd, r.width, accent)
-                }
-                UpdateState::Failed(e) => put(buf, r.x, y, &format!("⚠ {e}"), r.width, accent),
+            // Where the notes go on: above and/or below what is shown.
+            let more = match (top > 0, top < l.max_scroll()) {
+                (true, true) => "↑↓ more",
+                (true, false) => "↑ more",
+                (false, true) => "↓ more",
+                (false, false) => "",
             };
+            if !more.is_empty() {
+                put_right(buf, r.x + r.width, r.y - 1, more, more.width() as u16, muted);
+            }
+            for (k, line) in l.notes.iter().skip(top).take(l.shown).enumerate() {
+                put(buf, r.x, r.y + k as u16, line, r.width, fg);
+            }
+            let y = r.y + l.shown as u16 + 1;
+            for (k, (line, strong)) in l.foot.iter().enumerate() {
+                put(buf, r.x, y + k as u16, line, r.width, if *strong { accent } else { muted });
+            }
         }
         Dialog::Quit => {
             let r = frame(f, app, 40, 5, "Quit Calinator?", "y quit  esc stay");
