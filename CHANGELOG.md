@@ -2,7 +2,7 @@
 
 The section for a version is its release note on GitHub, and what Calinator shows when you press `U`.
 
-## v0.2.6 (not released yet)
+## v0.2.6
 
 - **The update window fits its text:** it grows with what's new and the lines under it (a long install command wraps instead of being cut off). On a small screen the notes scroll with ↑↓, and the install command always stays in view.
 
