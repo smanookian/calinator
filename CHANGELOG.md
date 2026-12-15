@@ -2,6 +2,10 @@
 
 The section for a version is its release note on GitHub, and what Calinator shows when you press `U`.
 
+## v0.2.7
+
+- **Safer connections:** HTTPS to Google, Outlook, iCloud and your CalDAV server now uses the TLS engine the rustls team recommends (aws-lc), which adds post-quantum key exchange: protection against traffic recorded today being decrypted by future quantum computers. Nothing changes in how you use Calinator.
+
 ## v0.2.6
 
 - **The update window fits its text:** it grows with what's new and the lines under it (a long install command wraps instead of being cut off). On a small screen the notes scroll with ↑↓, and the install command always stays in view.
