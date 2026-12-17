@@ -1282,6 +1282,27 @@ mod tests {
     }
 
     #[test]
+    fn past_invites_are_not_counted_as_open() {
+        // Issue #26: the status line counted months-old invites the tray hides.
+        let invite = |id: &str, start: NaiveDateTime| Event {
+            attendees: vec![crate::model::Attendee {
+                email: "me@x.com".into(),
+                name: String::new(),
+                status: crate::model::Partstat::NeedsAction,
+                me: true,
+            }],
+            organizer: Some("boss@x.com".into()),
+            start,
+            end: start + Dur::hours(1),
+            ..ev(id, "2026-12-14 10:00", None)
+        };
+        let now = Utc::now().naive_utc();
+        let app = app_with(vec![invite("old", now - Dur::days(90)), invite("soon", now + Dur::days(3))]);
+        let open = dialogs::open_invites(&app);
+        assert_eq!(open.iter().map(|o| o.event_id.as_str()).collect::<Vec<_>>(), ["soon"]);
+    }
+
+    #[test]
     fn moving_with_keys_saves_the_new_time_and_esc_leaves_it() {
         let mut app = app_with(vec![ev("e", "2026-12-14 10:00", None)]);
         assert_eq!(app.slot_minutes(), 30);

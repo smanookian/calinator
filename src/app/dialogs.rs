@@ -811,20 +811,30 @@ fn search(app: &App, q: &str) -> Vec<Occurrence> {
     out
 }
 
-/// Invites still to answer, from today on (one entry per series), plus the
-/// picked event when the user is one of its guests, so an answer can be changed.
-pub(super) fn invites(app: &App) -> Vec<Occurrence> {
+/// Invites still to answer, from today on (one entry per series). The status
+/// line counts these, so its number matches the invites tray.
+pub(super) fn open_invites(app: &App) -> Vec<Occurrence> {
     let from = tz::day_bounds(app.today(), app.zone).0.min(app.now() - Duration::hours(1));
     let to = app.now() + Duration::days(730);
-    let mut out: Vec<Occurrence> = app
-        .events
+    // One-off events that ended well before `from` are skipped without
+    // expanding them (a day of slack covers any time zone).
+    let past = (from - Duration::days(1)).naive_utc();
+    app.events
         .iter()
         .filter(|e| e.my_status() == Some(Partstat::NeedsAction) && e.recurrence_id.is_none())
+        .filter(|e| e.rrule.is_some() || e.end >= past)
         .filter_map(|e| {
             let group: Vec<Event> = app.events.iter().filter(|x| x.uid == e.uid).cloned().collect();
             recur::expand(&group, from, to, app.zone).into_iter().next()
         })
-        .collect();
+        .collect()
+}
+
+/// The open invites plus the picked event when the user is one of its
+/// guests, so an answer can be changed.
+pub(super) fn invites(app: &App) -> Vec<Occurrence> {
+    let from = tz::day_bounds(app.today(), app.zone).0.min(app.now() - Duration::hours(1));
+    let mut out = open_invites(app);
     if let Some((o, e)) = app.selected()
         && e.my_status().is_some()
         && o.end >= from

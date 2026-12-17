@@ -132,7 +132,8 @@ fn date(w: &[&str], today: NaiveDate, day_first: bool) -> Option<(usize, NaiveDa
 }
 
 /// A clock time in one word: "9", "9:30", "9am", "9:30pm", "21:00", "noon".
-/// `loose`: a bare number counts (after "at", or in a range).
+/// `loose`: a bare number counts (after "at", in a range or a time field),
+/// and four digits are a 24-hour time without the colon ("0830", "1600").
 fn clock(w: &str, loose: bool) -> Option<(NaiveTime, bool)> {
     match w {
         "noon" | "midday" => return NaiveTime::from_hms_opt(12, 0, 0).map(|t| (t, true)),
@@ -146,8 +147,10 @@ fn clock(w: &str, loose: bool) -> Option<(NaiveTime, bool)> {
     } else {
         (w, None)
     };
+    let four = loose && ampm.is_none() && body.len() == 4 && body.bytes().all(|b| b.is_ascii_digit());
     let (h, m) = match body.split_once(':').or_else(|| body.split_once('.')) {
         Some((h, m)) if m.len() == 2 => (h.parse::<u32>().ok()?, m.parse::<u32>().ok()?),
+        None if four => (body[..2].parse::<u32>().ok()?, body[2..].parse::<u32>().ok()?),
         None if ampm.is_some() || loose => (body.parse::<u32>().ok()?, 0),
         _ => return None,
     };
@@ -155,7 +158,7 @@ fn clock(w: &str, loose: bool) -> Option<(NaiveTime, bool)> {
         Some(pm) if (1..=12).contains(&h) => (h % 12) + if pm { 12 } else { 0 },
         Some(_) => return None,
         // "at 3" means 3pm; mornings need "am" or 24-hour time.
-        None if (1..=6).contains(&h) && !body.contains(':') => h + 12,
+        None if (1..=6).contains(&h) && !body.contains(':') && !four => h + 12,
         None => h,
     };
     NaiveTime::from_hms_opt(h, m, 0).map(|t| (t, ampm.is_some()))
@@ -505,6 +508,22 @@ mod tests {
         // Written-out months read the same either way.
         assert_eq!(parse_date("8 dec 2026", now().date(), true), d("2026-12-08"));
         assert_eq!(parse_repeat("every week until 1/2 2027", now().date(), true), Some(Some("FREQ=WEEKLY;UNTIL=20270201".into())));
+    }
+
+    #[test]
+    fn four_digit_times_without_a_colon() {
+        // Issue #25: "0830" / "1600" in time fields, after "at" and in ranges.
+        assert_eq!(parse_time("0830"), t("08:30"));
+        assert_eq!(parse_time("1600"), t("16:00"));
+        assert_eq!(parse_time("0300"), t("03:00"));
+        assert_eq!(parse_time("2460"), None);
+        let p = parse("standup tomorrow at 0830", now(), false);
+        assert_eq!((p.title.as_str(), p.start), ("standup", t("08:30")));
+        let p = parse("review 0900-1030", now(), false);
+        assert_eq!((p.start, p.end), (t("09:00"), t("10:30")));
+        // Without "at" a lone four-digit number stays in the title.
+        let p = parse("report 2026", now(), false);
+        assert_eq!((p.title.as_str(), p.start), ("report 2026", None));
     }
 
     #[test]

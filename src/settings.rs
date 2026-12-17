@@ -44,6 +44,8 @@ pub struct Settings {
     pub default_reminder: i64,
     /// Show weekends in the week view.
     pub show_weekends: bool,
+    /// Show the day of the year ("day 351") in the day, week and agenda views.
+    pub show_day_of_year: bool,
     /// Show the side panes (calendars on the left, details on wide screens).
     pub show_panes: bool,
     /// Days shown in the agenda view.
@@ -90,6 +92,7 @@ impl Default for Settings {
             default_duration: 60,
             default_reminder: 10,
             show_weekends: true,
+            show_day_of_year: false,
             show_panes: true,
             agenda_days: 14,
             notifications: true,

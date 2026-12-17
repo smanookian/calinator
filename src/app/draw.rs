@@ -411,7 +411,8 @@ fn time_grid(f: &mut Frame, app: &mut App, area: Rect) {
         days.retain(|d| d.weekday().num_days_from_monday() < 5 || *d == app.day);
     }
     let df = app.settings.day_first;
-    let title = match app.view {
+    let doy = app.settings.show_day_of_year;
+    let mut title = match app.view {
         View::Day => app.day.format(if df { "%A, %-d %B %Y" } else { "%A, %B %-d, %Y" }).to_string(),
         _ => {
             let a = days[0];
@@ -424,6 +425,11 @@ fn time_grid(f: &mut Frame, app: &mut App, area: Rect) {
             }
         }
     };
+    if doy {
+        let a = days[0];
+        let b = *days.last().expect("days");
+        title += &if a == b { format!(" · day {}", a.ordinal()) } else { format!(" · days {}–{}", a.ordinal(), b.ordinal()) };
+    }
     let focused = app.focus == Focus::Main;
     let h = hints(
         app,
@@ -800,7 +806,10 @@ fn agenda(f: &mut Frame, app: &mut App, area: Rect) {
         let y = inner.y + (k - skip) as u16;
         match row {
             Row::Day(d) => {
-                let long = d.format(if app.settings.day_first { "%A, %-d %B" } else { "%A, %B %-d" });
+                let mut long = d.format(if app.settings.day_first { "%A, %-d %B" } else { "%A, %B %-d" }).to_string();
+                if app.settings.show_day_of_year {
+                    long += &format!(" · day {}", d.ordinal());
+                }
                 let label = if *d == today {
                     format!("Today · {long}")
                 } else if *d == today + Duration::days(1) {
@@ -1037,11 +1046,7 @@ fn status_bar(f: &mut Frame, app: &mut App, r: Rect) {
                 let title = app.event(&o.event_id).map(|e| e.title.clone()).unwrap_or_default();
                 parts.push(format!("next: {} {}", fit(&title, 30), countdown((o.start - now).num_minutes())));
             }
-            let invites = app
-                .events
-                .iter()
-                .filter(|e| e.my_status() == Some(crate::model::Partstat::NeedsAction) && e.recurrence_id.is_none())
-                .count();
+            let invites = super::dialogs::open_invites(app).len();
             if invites > 0 {
                 parts.push(format!("{} {invites} invite{}", app.keys.hint(Action::Invites), if invites == 1 { "" } else { "s" }));
             }

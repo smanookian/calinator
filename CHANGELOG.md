@@ -2,6 +2,12 @@
 
 The section for a version is its release note on GitHub, and what Calinator shows when you press `U`.
 
+## v0.2.8 (not released yet)
+
+- **Day of the year:** Settings → Day of the year (or `show_day_of_year = true` in the file) adds "day 351" to the day view, "days 348–354" to the week view and to each day in the agenda (thanks @silopolis for the idea).
+- **Times without a colon:** time fields, "at 0830" and ranges like "0900-1030" in quick add read four digits as a 24-hour time (thanks @croque-madame for the idea).
+- **Fixed:** the invites count in the status line included past invites the invites tray doesn't show. It now counts exactly what `i` lists (thanks @photoruction-gb for the report).
+
 ## v0.2.7
 
 - **Safer connections:** HTTPS to Google, Outlook, iCloud and your CalDAV server now uses the TLS engine the rustls team recommends (aws-lc), which adds post-quantum key exchange: protection against traffic recorded today being decrypted by future quantum computers. Nothing changes in how you use Calinator.
