@@ -2,7 +2,7 @@
 
 The section for a version is its release note on GitHub, and what Calinator shows when you press `U`.
 
-## v0.2.8 (not released yet)
+## v0.2.8
 
 - **Day of the year:** Settings → Day of the year (or `show_day_of_year = true` in the file) adds "day 351" to the day view, "days 348–354" to the week view and to each day in the agenda (thanks @silopolis for the idea).
 - **Times without a colon:** time fields, "at 0830" and ranges like "0900-1030" in quick add read four digits as a 24-hour time (thanks @croque-madame for the idea).
