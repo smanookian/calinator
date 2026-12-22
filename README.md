@@ -29,6 +29,12 @@ A modern calendar for the terminal, for Linux and macOS.
 curl -fsSL https://raw.githubusercontent.com/smanookian/calinator/main/install.sh | sh
 ```
 
+**Arch Linux (AUR):** [`calinator-bin`](https://aur.archlinux.org/packages/calinator-bin), maintained by Rafael Dominiquini. Updates come through your AUR helper:
+
+```bash
+yay -S calinator-bin
+```
+
 **From source:**
 
 ```bash
