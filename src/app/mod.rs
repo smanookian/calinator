@@ -269,7 +269,7 @@ impl App {
             to = to.max(m.start + Dur::days(1));
         }
         let on: Vec<&str> = self.calendars.iter().filter(|c| c.enabled).map(|c| c.id.as_str()).collect();
-        let shown: Vec<Event> = self.events.iter().filter(|e| on.contains(&e.calendar.as_str())).cloned().collect();
+        let shown: Vec<&Event> = self.events.iter().filter(|e| on.contains(&e.calendar.as_str())).collect();
         self.occs = recur::expand(&shown, from, to, self.zone);
         if let Some(m) = &self.moving {
             match self.occs.iter().position(|o| o.event_id == m.event_id && o.start == m.start) {
@@ -385,7 +385,7 @@ impl App {
             let from = if dir > 0 { pos + Dur::seconds(1) } else { pos - Dur::days(366) };
             let to = if dir > 0 { pos + Dur::days(366) } else { pos };
             let on: Vec<&str> = self.calendars.iter().filter(|c| c.enabled).map(|c| c.id.as_str()).collect();
-            let shown: Vec<Event> = self.events.iter().filter(|e| on.contains(&e.calendar.as_str())).cloned().collect();
+            let shown: Vec<&Event> = self.events.iter().filter(|e| on.contains(&e.calendar.as_str())).collect();
             let found = recur::expand(&shown, from, to, self.zone);
             let next = if dir > 0 {
                 found.iter().filter(|o| o.start > pos).min_by_key(|o| o.start)
@@ -1074,15 +1074,22 @@ impl App {
         }
     }
 
-    fn tick(&mut self) {
+    /// Takes in what happened in the background. True when the screen may
+    /// need a redraw.
+    fn tick(&mut self) -> bool {
+        // A login check can finish at any time while the accounts dialog is open.
+        let mut changed = matches!(self.dialog, Some(Dialog::Accounts(_)));
         if self.watch.changed() && self.settings.theme == musinator_themes::omarchy::ID {
             self.theme = theme::load(&self.settings.theme);
+            changed = true;
         }
         if self.status.as_ref().is_some_and(|(_, at)| at.elapsed() > Duration::from_secs(5)) {
             self.status = None;
+            changed = true;
         }
         // Sync, reminders or subscriptions finished a round.
         let msgs: Vec<Msg> = self.background.as_ref().map(|rx| rx.try_iter().collect()).unwrap_or_default();
+        changed |= !msgs.is_empty();
         for m in msgs {
             match m {
                 Msg::Syncing => self.syncing = true,
@@ -1093,6 +1100,7 @@ impl App {
             }
         }
         let answers: Vec<UpdateMsg> = self.updates.1.try_iter().collect();
+        changed |= !answers.is_empty();
         for m in answers {
             match m {
                 UpdateMsg::Found { asked, res } => match res {
@@ -1131,6 +1139,7 @@ impl App {
                 self.dialog = Some(Dialog::Accounts(ui));
             }
         }
+        changed
     }
 }
 
@@ -1170,6 +1179,9 @@ pub fn run(store: Store, db: &Path, message: Option<String>) -> std::io::Result<
     let mut terminal = ratatui::init();
     crossterm::execute!(std::io::stdout(), crossterm::event::EnableMouseCapture)?;
     let mut last_day = app.today();
+    // Draw only when something changed: a frame goes through every event.
+    let mut dirty = true;
+    let mut drawn_minute = 0;
     let result = (|| {
         while !app.quit {
             if app.today() != last_day {
@@ -1179,11 +1191,21 @@ pub fn run(store: Store, db: &Path, message: Option<String>) -> std::io::Result<
                 }
                 last_day = app.today();
                 app.refresh();
+                dirty = true;
             }
-            app.tick();
-            terminal.draw(|f| draw::draw(f, &mut app))?;
+            dirty |= app.tick();
+            // The now line and the countdown move once a minute.
+            let minute = app.now().timestamp().div_euclid(60);
+            if dirty || minute != drawn_minute {
+                terminal.draw(|f| draw::draw(f, &mut app))?;
+                dirty = false;
+                drawn_minute = minute;
+            }
             if event::poll(Duration::from_millis(250))? {
-                match event::read()? {
+                let ev = event::read()?;
+                // Moving the mouse does nothing, so it needs no redraw.
+                dirty |= !matches!(ev, TermEvent::Mouse(m) if m.kind == MouseEventKind::Moved);
+                match ev {
                     TermEvent::Key(k) if k.kind != KeyEventKind::Release => app.key(k),
                     TermEvent::Mouse(m) => app.mouse(m),
                     _ => {}
@@ -1259,6 +1281,26 @@ mod tests {
         app.keys = Keymap::new(&app.settings.keys);
         app.reload();
         app
+    }
+
+    #[test]
+    fn an_idle_tick_needs_no_redraw() {
+        let mut app = app_with(vec![]);
+        let (tx, rx) = channel();
+        app.background = Some(rx);
+        assert!(!app.tick());
+
+        // A finished sync shows once.
+        tx.send(Msg::Done(vec![])).unwrap();
+        assert!(app.tick());
+        assert!(!app.tick());
+
+        // So does a message running out.
+        app.status = Some(("Saved".into(), Instant::now()));
+        assert!(!app.tick());
+        app.status = Instant::now().checked_sub(Duration::from_secs(6)).map(|t| ("Saved".into(), t));
+        assert!(app.tick());
+        assert!(!app.tick());
     }
 
     fn ev(id: &str, start: &str, rrule: Option<&str>) -> Event {

@@ -319,7 +319,7 @@ fn left_pane(f: &mut Frame, app: &mut App, area: Rect) {
     y += 1;
     let now = app.now();
     let on: Vec<&str> = app.calendars.iter().filter(|c| c.enabled).map(|c| c.id.as_str()).collect();
-    let shown: Vec<Event> = app.events.iter().filter(|e| on.contains(&e.calendar.as_str())).cloned().collect();
+    let shown: Vec<&Event> = app.events.iter().filter(|e| on.contains(&e.calendar.as_str())).collect();
     let soon = recur::expand(&shown, now, now + Duration::days(7), app.zone);
     let soon: Vec<&Occurrence> = soon.iter().filter(|o| o.end > now && !(o.all_day && o.days.is_some_and(|(a, _)| a < today))).collect();
     if soon.is_empty() {
@@ -1037,7 +1037,7 @@ fn status_bar(f: &mut Frame, app: &mut App, r: Rect) {
             }
             let now = app.now();
             let on = app.settings.next_calendars(&app.calendars);
-            let counted: Vec<Event> = app.events.iter().filter(|e| on.contains(&e.calendar.as_str())).cloned().collect();
+            let counted: Vec<&Event> = app.events.iter().filter(|e| on.contains(&e.calendar.as_str())).collect();
             let next = recur::expand(&counted, now, now + Duration::days(2), app.zone)
                 .into_iter()
                 .filter(|o| !o.all_day && o.start >= now - Duration::minutes(5))
