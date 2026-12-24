@@ -60,12 +60,17 @@ const MAX_REMINDERS: usize = 5;
 struct CalInfo {
     zone: String,
     defaults: Vec<i64>,
+    /// Google's attendee `self` marks the owner of the calendar the event is
+    /// read from. On a calendar shared by someone else that is them, not the
+    /// user: there only a guest with this address is the user. `None`: the
+    /// user's own primary calendar (or the account address is unknown).
+    only_me: Option<String>,
 }
 
 impl CalInfo {
     /// From a calendarList entry or an events.list reply.
     fn from_json(v: &Value) -> CalInfo {
-        CalInfo { zone: v["timeZone"].as_str().unwrap_or("UTC").to_string(), defaults: minutes(&v["defaultReminders"]) }
+        CalInfo { zone: v["timeZone"].as_str().unwrap_or("UTC").to_string(), defaults: minutes(&v["defaultReminders"]), only_me: None }
     }
 }
 
@@ -157,7 +162,7 @@ impl Google {
                 return Err(status_error(status, &text));
             }
             let mut v: Value = serde_json::from_str(&text).map_err(parse_error)?;
-            let info = info.get_or_insert_with(|| CalInfo::from_json(&v));
+            let info = info.get_or_insert_with(|| self.tagged(calendar, CalInfo::from_json(&v)));
             if let Value::Array(a) = v["items"].take() {
                 items.extend(a);
             }
@@ -194,13 +199,22 @@ impl Google {
     /// Zone and default reminders of a calendar.
     fn cal_info(&mut self, calendar: &str) -> Result<CalInfo> {
         if let Some(info) = self.cals.get(calendar) {
-            return Ok(info.clone());
+            return Ok(self.tagged(calendar, info.clone()));
         }
         let url = format!("{}/users/me/calendarList/{}", self.base, url_encode(calendar));
         let v: Value = serde_json::from_str(&self.send(Method::Get, &url, &[], None, None)?).map_err(parse_error)?;
-        let info = CalInfo::from_json(&v);
+        let info = self.tagged(calendar, CalInfo::from_json(&v));
         self.cals.insert(calendar.to_string(), info.clone());
         Ok(info)
+    }
+
+    /// Sets `only_me` on any calendar but the user's primary one (whose id is
+    /// the account address).
+    fn tagged(&self, calendar: &str, mut info: CalInfo) -> CalInfo {
+        if !self.email.is_empty() && !calendar.eq_ignore_ascii_case(&self.email) {
+            info.only_me = Some(self.email.clone());
+        }
+        info
     }
 
     /// The object as stored after a write.
@@ -639,11 +653,12 @@ fn event_from_json(v: &Value, info: &CalInfo, series_zone: Option<&str>) -> Even
             .flatten()
             .filter(|a| a["resource"].as_bool() != Some(true))
             .filter_map(|a| {
+                let email = a["email"].as_str()?;
                 Some(Attendee {
-                    email: a["email"].as_str()?.to_string(),
+                    email: email.to_string(),
                     name: text(&a["displayName"]),
                     status: partstat(a["responseStatus"].as_str().unwrap_or_default()),
-                    me: a["self"].as_bool() == Some(true),
+                    me: a["self"].as_bool() == Some(true) && info.only_me.as_deref().is_none_or(|m| m.eq_ignore_ascii_case(email)),
                 })
             })
             .collect(),
@@ -987,7 +1002,26 @@ mod tests {
     use super::*;
 
     fn ny() -> CalInfo {
-        CalInfo { zone: "America/New_York".into(), defaults: vec![10] }
+        CalInfo { zone: "America/New_York".into(), defaults: vec![10], only_me: None }
+    }
+
+    #[test]
+    fn self_on_a_shared_calendar_is_its_owner_not_the_user() {
+        // Read from a calendar Pat shares with me@example.com: Google marks Pat as `self`.
+        let v: Value = serde_json::from_str(
+            r#"{"id": "e9", "iCalUID": "u9", "start": {"dateTime": "2026-11-04T10:00:00Z"}, "end": {"dateTime": "2026-11-04T11:00:00Z"},
+                "organizer": {"email": "boss@example.com"},
+                "attendees": [
+                    {"email": "pat@example.com", "self": true, "responseStatus": "needsAction"},
+                    {"email": "boss@example.com", "organizer": true, "responseStatus": "accepted"}]}"#,
+        )
+        .unwrap();
+        let shared = CalInfo { only_me: Some("me@example.com".into()), ..ny() };
+        let e = event_from_json(&v, &shared, None);
+        assert!(e.attendees.iter().all(|a| !a.me));
+        assert_eq!(e.my_status(), None);
+        // The same event on the user's own primary calendar keeps Google's `self`.
+        assert!(event_from_json(&v, &ny(), None).attendees.iter().any(|a| a.me && a.email == "pat@example.com"));
     }
 
     fn dt(s: &str) -> NaiveDateTime {
@@ -1364,7 +1398,7 @@ mod tests {
                 }
             ]
         );
-        assert_eq!(infos["me@example.com"], CalInfo { zone: "America/New_York".into(), defaults: vec![30] });
+        assert_eq!(infos["me@example.com"], CalInfo { zone: "America/New_York".into(), defaults: vec![30], only_me: None });
         assert_eq!(url_encode("en.usa#holiday@group.v.calendar.google.com"), "en.usa%23holiday%40group.v.calendar.google.com");
     }
 
