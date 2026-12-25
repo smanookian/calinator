@@ -2,6 +2,13 @@
 
 The section for a version is its release note on GitHub, and what Calinator shows when you press `U`.
 
+## v0.2.9
+
+- **Much less CPU:** Calinator redraws only when something changed instead of four times a second, and no longer copies every event to do it. You notice it most with thousands of events (thanks @clararaubertas).
+- **Fixed:** on a Google calendar someone shared with you, their invites counted as yours. Events that are already synced are corrected when they are next downloaded (thanks @clararaubertas).
+- **Fixed:** invites on calendars you switched off no longer count in the status line or show in the invites tray (thanks @clararaubertas).
+- **Updated libraries**, including a newer SQLite.
+
 ## v0.2.8
 
 - **Day of the year:** Settings → Day of the year (or `show_day_of_year = true` in the file) adds "day 351" to the day view, "days 348–354" to the week view and to each day in the agenda (thanks @silopolis for the idea).

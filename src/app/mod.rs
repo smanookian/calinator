@@ -1077,8 +1077,9 @@ impl App {
     /// Takes in what happened in the background. True when the screen may
     /// need a redraw.
     fn tick(&mut self) -> bool {
-        // A login check can finish at any time while the accounts dialog is open.
-        let mut changed = matches!(self.dialog, Some(Dialog::Accounts(_)));
+        // The syncing mark turns, and a login check can finish at any time
+        // while the accounts dialog is open.
+        let mut changed = self.syncing || matches!(self.dialog, Some(Dialog::Accounts(_)));
         if self.watch.changed() && self.settings.theme == musinator_themes::omarchy::ID {
             self.theme = theme::load(&self.settings.theme);
             changed = true;
@@ -1289,6 +1290,11 @@ mod tests {
         let (tx, rx) = channel();
         app.background = Some(rx);
         assert!(!app.tick());
+
+        // A running sync keeps drawing, so its mark turns.
+        tx.send(Msg::Syncing).unwrap();
+        assert!(app.tick());
+        assert!(app.tick());
 
         // A finished sync shows once.
         tx.send(Msg::Done(vec![])).unwrap();
