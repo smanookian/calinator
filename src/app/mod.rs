@@ -1297,9 +1297,13 @@ mod tests {
             ..ev(id, "2026-12-14 10:00", None)
         };
         let now = Utc::now().naive_utc();
-        let app = app_with(vec![invite("old", now - Dur::days(90)), invite("soon", now + Dur::days(3))]);
+        let mut app = app_with(vec![invite("old", now - Dur::days(90)), invite("soon", now + Dur::days(3))]);
         let open = dialogs::open_invites(&app);
         assert_eq!(open.iter().map(|o| o.event_id.as_str()).collect::<Vec<_>>(), ["soon"]);
+
+        // Nor are invites on a hidden calendar.
+        app.calendars[0].enabled = false;
+        assert!(dialogs::open_invites(&app).is_empty());
     }
 
     #[test]

@@ -819,8 +819,10 @@ pub(super) fn open_invites(app: &App) -> Vec<Occurrence> {
     // One-off events that ended well before `from` are skipped without
     // expanding them (a day of slack covers any time zone).
     let past = (from - Duration::days(1)).naive_utc();
+    let shown = |id: &str| app.calendars.iter().any(|c| c.id == id && c.enabled);
     app.events
         .iter()
+        .filter(|e| shown(&e.calendar))
         .filter(|e| e.my_status() == Some(Partstat::NeedsAction) && e.recurrence_id.is_none())
         .filter(|e| e.rrule.is_some() || e.end >= past)
         .filter_map(|e| {
