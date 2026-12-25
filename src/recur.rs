@@ -2,6 +2,7 @@
 //! RRULE, RDATE, EXDATE and overrides; instances keep their wall-clock time
 //! across DST in the event's own zone.
 
+use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, Utc};
@@ -126,17 +127,18 @@ fn overlaps(o: &Occurrence, from: DateTime<Utc>, to: DateTime<Utc>, user: Tz) ->
 }
 
 /// Every occurrence touching `[from, to)`, sorted by start. Cancelled
-/// events and instances are left out.
-pub fn expand(events: &[Event], from: DateTime<Utc>, to: DateTime<Utc>, user: Tz) -> Vec<Occurrence> {
+/// events and instances are left out. Takes events or references to them, so
+/// callers can filter a list without copying it.
+pub fn expand<E: Borrow<Event>>(events: &[E], from: DateTime<Utc>, to: DateTime<Utc>, user: Tz) -> Vec<Occurrence> {
     // Overrides by series uid → original start.
     let mut overridden: HashMap<&str, HashSet<NaiveDateTime>> = HashMap::new();
-    for e in events.iter().filter(|e| e.recurrence_id.is_some()) {
+    for e in events.iter().map(E::borrow).filter(|e| e.recurrence_id.is_some()) {
         overridden.entry(e.uid.as_str()).or_default().insert(e.recurrence_id.expect("checked"));
     }
-    let series_uids: HashSet<&str> = events.iter().filter(|e| e.is_series()).map(|e| e.uid.as_str()).collect();
+    let series_uids: HashSet<&str> = events.iter().map(E::borrow).filter(|e| e.is_series()).map(|e| e.uid.as_str()).collect();
 
     let mut out = Vec::new();
-    for ev in events {
+    for ev in events.iter().map(E::borrow) {
         let zone = event_zone(ev, user);
         if ev.is_series() {
             if ev.status == Status::Cancelled {
