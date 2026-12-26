@@ -33,7 +33,8 @@ Usage:
   calinator accounts [--json]       list accounts
   calinator accounts add caldav URL USER     (password on stdin)
   calinator accounts add icloud APPLE_ID     (app password on stdin)
-  calinator accounts add vdir FOLDER         (a folder vdirsyncer syncs)
+  calinator accounts add vdir FOLDER [--email EMAIL]
+                                    a folder vdirsyncer syncs (repeatable --email)
   calinator accounts remove ID
   calinator --bar                   next event for the Omarchy bar / Waybar
   calinator doctor                  check that everything works
@@ -617,12 +618,11 @@ fn accounts(db: &Path, args: &[String]) -> Result<()> {
             Ok(())
         }
         Some("add") => {
-            // calinator accounts add caldav URL USER | add icloud APPLE_ID | add vdir FOLDER
-            if let [kind, folder] = args.get(1..).unwrap_or_default()
-                && kind == "vdir"
-            {
+            // calinator accounts add caldav URL USER | add icloud APPLE_ID | add vdir FOLDER [--email EMAIL]...
+            if args.get(1).map(String::as_str) == Some("vdir") {
                 use crate::sync::Provider;
-                let path = crate::sync::vdir::expand(folder).to_string_lossy().into_owned();
+                let (folder, addresses) = parse_vdir_add(&args[2..])?;
+                let path = crate::sync::vdir::expand(&folder).to_string_lossy().into_owned();
                 let n = crate::sync::vdir::Vdir::new(&path).calendars().map_err(|e| e.to_string())?.len();
                 if n == 0 {
                     return Err("no calendar folders there. Use the \"path\" from vdirsyncer's config".into());
@@ -634,6 +634,7 @@ fn accounts(db: &Path, args: &[String]) -> Result<()> {
                     name: name.clone(),
                     url: path.clone(),
                     username: path,
+                    addresses,
                     ..Default::default()
                 };
                 if let Some(existing) = ctx.store.add_account(&a).map_err(|e| e.to_string())? {
@@ -648,7 +649,7 @@ fn accounts(db: &Path, args: &[String]) -> Result<()> {
                 ["icloud", user] => (Kind::ICloud, ICLOUD_URL.to_string(), user.to_string()),
                 _ => {
                     return Err(
-                        "use: accounts add caldav URL USER, accounts add icloud APPLE_ID (the password is read from stdin), or accounts add vdir FOLDER".into()
+                        "use: accounts add caldav URL USER, accounts add icloud APPLE_ID (the password is read from stdin), or accounts add vdir FOLDER [--email EMAIL]".into()
                     );
                 }
             };
@@ -694,6 +695,44 @@ fn accounts(db: &Path, args: &[String]) -> Result<()> {
         }
         Some(s) => Err(format!("unknown: accounts {s}. Try list, add or remove")),
     }
+}
+
+/// Parses `FOLDER [--email EMAIL]...` after `accounts add vdir`.
+fn parse_vdir_add(args: &[String]) -> Result<(String, Vec<String>)> {
+    let mut folder: Option<String> = None;
+    let mut addresses: Vec<String> = Vec::new();
+    let mut i = 0;
+    let push_email = |raw: &str, out: &mut Vec<String>| -> Result<()> {
+        let s = raw.trim();
+        let mail = if s.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("mailto:")) { &s[7..] } else { s }.trim();
+        if !mail.contains('@') || mail.starts_with('@') || mail.ends_with('@') {
+            return Err(format!("--email needs an email address, got “{raw}”"));
+        }
+        if !out.iter().any(|m| m.eq_ignore_ascii_case(mail)) {
+            out.push(mail.to_string());
+        }
+        Ok(())
+    };
+    while i < args.len() {
+        let a = &args[i];
+        if a == "--email" {
+            let val = args.get(i + 1).ok_or("--email needs an email address")?;
+            push_email(val, &mut addresses)?;
+            i += 2;
+        } else if let Some(val) = a.strip_prefix("--email=") {
+            push_email(val, &mut addresses)?;
+            i += 1;
+        } else if a.starts_with("--") {
+            return Err(format!("unknown option: {a}"));
+        } else if folder.is_none() {
+            folder = Some(a.clone());
+            i += 1;
+        } else {
+            return Err("use: accounts add vdir FOLDER [--email EMAIL]".into());
+        }
+    }
+    let folder = folder.ok_or("use: accounts add vdir FOLDER [--email EMAIL]")?;
+    Ok((folder, addresses))
 }
 
 /// Runs a headless command. `None` when `cmd` is not one.

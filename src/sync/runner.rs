@@ -79,7 +79,7 @@ pub fn provider_for(a: &Account) -> Result<Box<dyn Provider>, String> {
             })
         }
         // No secret: vdirsyncer signs in to the server, Calinator only reads the folder.
-        Kind::Vdir => Ok(Box::new(Vdir::new(&a.url))),
+        Kind::Vdir => Ok(Box::new(Vdir::new(&a.url).with_addresses(a.addresses.clone()))),
     }
 }
 
