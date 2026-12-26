@@ -19,11 +19,17 @@ use crate::{ical, tz};
 
 pub struct Vdir {
     root: PathBuf,
+    addresses: Vec<String>,
 }
 
 impl Vdir {
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Vdir { root: root.into() }
+        Vdir { root: root.into(), addresses: Vec::new() }
+    }
+
+    pub fn with_addresses(mut self, addresses: Vec<String>) -> Self {
+        self.addresses = addresses;
+        self
     }
 }
 
@@ -71,10 +77,10 @@ fn writable(dir: &Path) -> bool {
     ok
 }
 
-fn read(path: &Path) -> Result<Option<RemoteObject>> {
+fn read(path: &Path, me: &[String]) -> Result<Option<RemoteObject>> {
     let raw = fs::read_to_string(path).map_err(|e| local("can't read", path, e))?;
     let Some(etag) = etag(path) else { return Ok(None) };
-    let mut events = ical::events(&raw, "", &[], tz::system());
+    let mut events = ical::events(&raw, "", me, tz::system());
     for e in &mut events {
         e.id.clear();
     }
@@ -92,7 +98,7 @@ fn unchanged(path: &Path, known: &str) -> Result<()> {
 
 impl Provider for Vdir {
     fn my_addresses(&mut self) -> Result<Vec<String>> {
-        Ok(Vec::new())
+        Ok(self.addresses.clone())
     }
 
     fn calendars(&mut self) -> Result<Vec<RemoteCalendar>> {
@@ -144,7 +150,7 @@ impl Provider for Vdir {
     fn pull(&mut self, calendar: &str, _token: Option<&str>) -> Result<Pull> {
         let mut changes = Vec::new();
         for f in ics_files(Path::new(calendar))? {
-            if let Some(obj) = read(&f)? {
+            if let Some(obj) = read(&f, &self.addresses)? {
                 changes.push(Change::Upsert(obj));
             }
         }
@@ -184,7 +190,7 @@ impl Provider for Vdir {
             let _ = fs::remove_file(&tmp);
             local("can't save", &path, e)
         })?;
-        read(&path)?.ok_or_else(|| Error::Local(format!("{} was written but can't be read back", path.display())))
+        read(&path, &self.addresses)?.ok_or_else(|| Error::Local(format!("{} was written but can't be read back", path.display())))
     }
 
     fn delete(&mut self, _calendar: &str, href: &str, etag: &str, _notify: bool) -> Result<()> {
