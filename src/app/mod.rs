@@ -215,6 +215,12 @@ impl App {
         tz::local(self.now(), self.zone).date()
     }
 
+    /// Scrolls day/week views back to `day_start_hour`. Drawing then scrolls
+    /// only as far as it must to keep the cursor on screen.
+    fn scroll_home(&mut self) {
+        self.top = self.settings.day_start_hour * 60;
+    }
+
     pub fn slot_minutes(&self) -> u32 {
         60 / self.settings.rows_per_hour.clamp(1, 4) as u32
     }
@@ -361,6 +367,7 @@ impl App {
         self.view = v;
         let _ = self.store.set_meta("last_view", v.id());
         self.agenda_from = self.day;
+        self.scroll_home();
         self.refresh();
         self.select_at_cursor();
     }
@@ -697,6 +704,7 @@ impl App {
         self.zone = self.settings.zone();
         self.theme = theme::load(&self.settings.theme);
         self.save_settings();
+        self.scroll_home();
         self.refresh();
         self.select_at_cursor();
     }
@@ -952,6 +960,7 @@ impl App {
                 let now = tz::local(self.now(), self.zone);
                 let step = self.slot_minutes();
                 self.slot = (now.hour() * 60 + now.minute()) / step * step;
+                self.scroll_home();
                 self.go_to(now.date());
             }
             Action::GoTo => self.dialog = Some(Dialog::GoTo { input: Default::default() }),
@@ -1517,6 +1526,28 @@ mod tests {
         app.key(KeyEvent::new(event::KeyCode::Char('+'), event::KeyModifiers::SHIFT));
         assert!(app.moving.is_none());
         assert!(app.status.as_ref().is_some_and(|(m, _)| m.contains("read-only")));
+    }
+
+    #[test]
+    fn switching_view_scrolls_back_to_the_start_hour() {
+        let mut app = app_with(vec![]);
+        app.settings.day_start_hour = 8;
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 34)).unwrap();
+        let mut top = |app: &mut App| {
+            t.draw(|f| draw::draw(f, app)).unwrap();
+            app.top
+        };
+        // Scrolled up to midnight, cursor back at noon: the view stays put.
+        app.slot = 0;
+        assert_eq!(top(&mut app), 0);
+        app.slot = 12 * 60;
+        assert_eq!(top(&mut app), 0);
+        app.key(KeyEvent::new(event::KeyCode::Char('w'), event::KeyModifiers::NONE));
+        assert_eq!(top(&mut app), 8 * 60);
+        // An earlier cursor still wins, so it is never off screen.
+        app.slot = 6 * 60;
+        app.key(KeyEvent::new(event::KeyCode::Char('w'), event::KeyModifiers::NONE));
+        assert_eq!(top(&mut app), 6 * 60);
     }
 
     /// The screen as text rows after drawing the open dialog.
