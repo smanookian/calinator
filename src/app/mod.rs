@@ -365,6 +365,32 @@ impl App {
         self.select_at_cursor();
     }
 
+    /// More (`dir = 1`) or fewer rows per hour in day and week views. Shows the
+    /// day from its start hour, or around the cursor when that is further down.
+    fn zoom(&mut self, dir: i32) {
+        if !matches!(self.view, View::Day | View::Week) {
+            return self.flash("Zoom works in day and week views");
+        }
+        let rows = match (self.settings.rows_per_hour, dir > 0) {
+            (0 | 1, true) => 2,
+            (_, true) => 4,
+            (3.., false) => 2,
+            (_, false) => 1,
+        };
+        if rows == self.settings.rows_per_hour {
+            return self.flash(if dir > 0 { "That’s as close as it gets" } else { "That’s as far as it gets" });
+        }
+        self.settings.rows_per_hour = rows;
+        let step = self.slot_minutes();
+        self.slot = self.slot / step * step;
+        self.select_at_cursor();
+        let span = self.hit.grid_rows as u32 * step;
+        self.top = self.settings.day_start_hour * 60;
+        if self.slot >= self.top + span {
+            self.top = self.slot - span / 2;
+        }
+    }
+
     /// Jumps to the next (`dir = 1`) or previous event in time.
     fn step_event(&mut self, dir: i32) {
         let cur = self.selected().map(|(o, _)| (o.start, o.event_id.clone()));
@@ -1027,6 +1053,10 @@ impl App {
                 }
                 self.save_settings();
             }
+            Action::ZoomIn | Action::ZoomOut => {
+                self.zoom(if a == Action::ZoomIn { 1 } else { -1 });
+                self.save_settings();
+            }
             Action::Themes => self.dialog = Some(Dialog::Themes(prefs::ThemePicker::new(self))),
             Action::Settings => self.dialog = Some(Dialog::Settings(prefs::SettingsUi::default())),
             Action::Help => self.dialog = Some(Dialog::Help { scroll: 0 }),
@@ -1352,6 +1382,35 @@ mod tests {
         // Nor are invites on a hidden calendar.
         app.calendars[0].enabled = false;
         assert!(dialogs::open_invites(&app).is_empty());
+    }
+
+    #[test]
+    fn zoom_keys_step_rows_per_hour_and_keep_the_cursor_in_view() {
+        let mut app = app_with(vec![]);
+        app.settings.rows_per_hour = 2;
+        app.settings.day_start_hour = 8;
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 37)).unwrap();
+        let mut press = |app: &mut App, ch: char| {
+            t.draw(|f| draw::draw(f, app)).unwrap();
+            // Not through `key`, which would save to the real config file.
+            let a = app.keys.action(&KeyEvent::new(event::KeyCode::Char(ch), event::KeyModifiers::NONE));
+            app.zoom(if a == Some(Action::ZoomIn) { 1 } else { -1 });
+            t.draw(|f| draw::draw(f, app)).unwrap();
+            (app.settings.rows_per_hour, app.top)
+        };
+        app.slot = 10 * 60;
+        // The whole day fits; zooming back in returns to the start hour.
+        assert_eq!(press(&mut app, '-'), (1, 0));
+        assert_eq!(press(&mut app, '-'), (1, 0));
+        assert_eq!(press(&mut app, '='), (2, 8 * 60));
+        assert_eq!(press(&mut app, '='), (4, 8 * 60));
+        // A cursor between the new rows snaps to one.
+        app.slot = 10 * 60 + 15;
+        press(&mut app, '-');
+        assert_eq!(app.slot, 10 * 60);
+        // A cursor further down ends up mid-screen, not at the edge.
+        app.slot = 18 * 60;
+        assert_eq!(press(&mut app, '='), (4, 14 * 60));
     }
 
     #[test]

@@ -29,6 +29,8 @@ pub enum Action {
     ViewMonth,
     ViewAgenda,
     TogglePanes,
+    ZoomIn,
+    ZoomOut,
     Search,
     QuickAdd,
     NewEvent,
@@ -93,6 +95,8 @@ actions! {
     ViewMonth "view_month" "Views" "Month" ["m"];
     ViewAgenda "view_agenda" "Views" "Agenda" ["g"];
     TogglePanes "toggle_panes" "Views" "Show / hide side panes" ["b"];
+    ZoomIn "zoom_in" "Views" "Zoom in (more rows per hour)" ["="];
+    ZoomOut "zoom_out" "Views" "Zoom out (fewer rows per hour)" ["-"];
     Search "search" "Views" "Search events" ["/"];
     QuickAdd "quick_add" "Events" "Quick add" ["a"];
     NewEvent "new_event" "Events" "New event (full form)" ["A"];
