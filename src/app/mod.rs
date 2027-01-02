@@ -1324,6 +1324,30 @@ mod tests {
     }
 
     #[test]
+    fn narrow_windows_show_the_days_that_fit() {
+        let mut app = app_with(vec![ev("a", "2026-12-14 09:00", Some("FREQ=DAILY"))]);
+        for (width, second, h24) in
+            (50..100).flat_map(|w| [(w, "", true), (w, "", false), (w, "Asia/Tokyo", true), (w, "Asia/Tokyo", false)])
+        {
+            app.settings.second_timezone = second.into();
+            app.settings.clock_24h = h24;
+            let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, 24)).unwrap();
+            for view in [View::Day, View::Week, View::Month, View::Agenda] {
+                app.view = view;
+                for day in 14..21 {
+                    app.day = NaiveDate::from_ymd_opt(2026, 12, day).unwrap();
+                    app.reload();
+                    t.draw(|f| draw::draw(f, &mut app)).unwrap();
+                    if view == View::Week {
+                        assert!(app.hit.cols.iter().any(|(_, _, d)| *d == app.day), "{width} columns, day {day}");
+                        assert!(app.hit.cols.iter().all(|(x, w, _)| *w >= 4 && x + w < width), "{width} columns: {:?}", app.hit.cols);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn an_idle_tick_needs_no_redraw() {
         let mut app = app_with(vec![]);
         let (tx, rx) = channel();
