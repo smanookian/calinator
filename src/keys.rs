@@ -29,6 +29,8 @@ pub enum Action {
     ViewMonth,
     ViewAgenda,
     TogglePanes,
+    FoldCalendars,
+    FoldMonth,
     ZoomIn,
     ZoomOut,
     Search,
@@ -95,6 +97,8 @@ actions! {
     ViewMonth "view_month" "Views" "Month" ["m"];
     ViewAgenda "view_agenda" "Views" "Agenda" ["g"];
     TogglePanes "toggle_panes" "Views" "Show / hide side panes" ["b"];
+    FoldCalendars "fold_calendars" "Views" "Fold / unfold the calendar list" ["c"];
+    FoldMonth "fold_month" "Views" "Fold / unfold the small month" ["C"];
     ZoomIn "zoom_in" "Views" "Zoom in (more rows per hour)" ["="];
     ZoomOut "zoom_out" "Views" "Zoom out (fewer rows per hour)" ["-"];
     Search "search" "Views" "Search events" ["/"];

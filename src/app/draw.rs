@@ -182,7 +182,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let panes = app.settings.show_panes;
     let side_w = 28.min(main.width / 4).max(24);
     app.wide = panes && main.width >= 140;
-    if (!app.wide && app.focus == Focus::Details) || (!panes && app.focus == Focus::Side) {
+    if (!app.wide && app.focus == Focus::Details) || ((!panes || app.settings.calendars_folded()) && app.focus == Focus::Side) {
         app.focus = Focus::Main;
     }
     let details_w = if app.wide { (main.width / 4).clamp(36, 48) } else { 0 };
@@ -191,6 +191,8 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let mid_w = main.width.saturating_sub(left_w + if app.wide { details_w + 1 } else { 0 });
     let mid = Rect { x: mid_x, width: mid_w, ..main };
 
+    app.cal_heading = None;
+    app.month_heading = None;
     if panes {
         left_pane(f, app, Rect { width: side_w, ..main });
     }
@@ -232,52 +234,60 @@ fn left_pane(f: &mut Frame, app: &mut App, area: Rect) {
 
     // Mini month.
     let first = app.day.with_day(1).expect("day 1");
-    put(buf, x, y, &first.format("%B %Y").to_string(), w, Style::default().fg(c(t.fg)).add_modifier(Modifier::BOLD));
+    let arrow = if app.settings.month_folded() { "▸" } else { "▾" };
+    let heading = format!("{arrow} {}", first.format("%B %Y"));
+    put(buf, x, y, &heading, w, Style::default().fg(c(t.fg)).add_modifier(Modifier::BOLD));
+    app.month_heading = Some(Rect { x: inner.x, y, width: inner.width, height: 1 });
     y += 1;
-    let names = if app.settings.week_starts_monday { "Mo Tu We Th Fr Sa Su" } else { "Su Mo Tu We Th Fr Sa" };
-    put(buf, x, y, names, w, Style::default().fg(c(t.muted)));
-    y += 1;
-    let start = app.week_start(first);
-    let (va, vb) = app.visible_days();
-    for week in 0..6 {
-        if y >= bottom {
-            break;
-        }
-        let row_start = start + Duration::days(week * 7);
-        if week > 0 && row_start.month() != first.month() {
-            break;
-        }
-        for i in 0..7 {
-            let d = row_start + Duration::days(i);
-            let cx = x + i as u16 * 3;
-            if cx + 2 > x + w {
+    if !app.settings.month_folded() {
+        let names = if app.settings.week_starts_monday { "Mo Tu We Th Fr Sa Su" } else { "Su Mo Tu We Th Fr Sa" };
+        put(buf, x, y, names, w, Style::default().fg(c(t.muted)));
+        y += 1;
+        let start = app.week_start(first);
+        let (va, vb) = app.visible_days();
+        for week in 0..6 {
+            if y >= bottom {
                 break;
             }
-            let mut st = Style::default().fg(c(if d.month() == first.month() { t.fg } else { t.muted }));
-            if d >= va && d < vb && app.view != View::Agenda {
-                st = st.bg(c(t.selection_dim)).fg(c(t.selection_fg));
+            let row_start = start + Duration::days(week * 7);
+            if week > 0 && row_start.month() != first.month() {
+                break;
             }
-            if d == today {
-                st = st.fg(c(t.accent)).add_modifier(Modifier::BOLD);
-                if d >= va && d < vb {
-                    st = st.fg(c(musinator_themes::legible(t.accent, t.selection_dim, 4.5)));
+            for i in 0..7 {
+                let d = row_start + Duration::days(i);
+                let cx = x + i as u16 * 3;
+                if cx + 2 > x + w {
+                    break;
                 }
+                let mut st = Style::default().fg(c(if d.month() == first.month() { t.fg } else { t.muted }));
+                if d >= va && d < vb && app.view != View::Agenda {
+                    st = st.bg(c(t.selection_dim)).fg(c(t.selection_fg));
+                }
+                if d == today {
+                    st = st.fg(c(t.accent)).add_modifier(Modifier::BOLD);
+                    if d >= va && d < vb {
+                        st = st.fg(c(musinator_themes::legible(t.accent, t.selection_dim, 4.5)));
+                    }
+                }
+                if d == app.day {
+                    st = Style::default().bg(c(t.accent)).fg(c(t.on_accent)).add_modifier(Modifier::BOLD);
+                }
+                put(buf, cx, y, &format!("{:>2}", d.day()), 2, st);
             }
-            if d == app.day {
-                st = Style::default().bg(c(t.accent)).fg(c(t.on_accent)).add_modifier(Modifier::BOLD);
-            }
-            put(buf, cx, y, &format!("{:>2}", d.day()), 2, st);
+            y += 1;
         }
-        y += 1;
     }
     y += 1;
 
     // Calendars.
+    let folded = app.settings.calendars_folded();
     if y < bottom {
-        put(buf, x, y, "▾ Calendars", w, Style::default().fg(c(t.fg)).add_modifier(Modifier::BOLD));
+        let heading = if folded { "▸ Calendars" } else { "▾ Calendars" };
+        put(buf, x, y, heading, w, Style::default().fg(c(t.fg)).add_modifier(Modifier::BOLD));
+        app.cal_heading = Some(Rect { x: inner.x, y, width: inner.width, height: 1 });
         y += 1;
     }
-    let cals = app.calendars.clone();
+    let cals = if folded { Vec::new() } else { app.calendars.clone() };
     for (i, cal) in cals.iter().enumerate() {
         if y >= bottom {
             break;
