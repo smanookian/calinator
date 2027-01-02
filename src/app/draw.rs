@@ -180,7 +180,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let status = Rect { y: area.y + area.height - 1, height: 1, ..area };
     // Side panes can be hidden (toggle_panes) to give the calendar the whole width.
     let panes = app.settings.show_panes;
-    let side_w = 28.min(main.width / 4).max(24);
+    // Week numbers need three more columns than the small month alone; in
+    // narrow windows the calendar keeps them.
+    let side_w = 28.min(main.width / 4).max(if app.settings.show_week_numbers && main.width >= 80 { 27 } else { 24 });
     app.wide = panes && main.width >= 140;
     if (!app.wide && app.focus == Focus::Details) || (!panes && app.focus == Focus::Side) {
         app.focus = Focus::Main;
@@ -218,6 +220,12 @@ fn see_through(buf: &mut Buffer, bg: Color) {
 
 // ---------- Left pane ----------
 
+/// ISO week number of a week row, whether it starts on Monday or Sunday
+/// (a Sunday itself belongs to the ISO week before).
+fn week_number(start: NaiveDate) -> u32 {
+    (start + Duration::days(3)).iso_week().week()
+}
+
 fn left_pane(f: &mut Frame, app: &mut App, area: Rect) {
     let focused = app.focus == Focus::Side;
     let h = hints(app, &[(Action::ToggleCalendar, "show")]);
@@ -235,7 +243,12 @@ fn left_pane(f: &mut Frame, app: &mut App, area: Rect) {
     put(buf, x, y, &first.format("%B %Y").to_string(), w, Style::default().fg(c(t.fg)).add_modifier(Modifier::BOLD));
     y += 1;
     let names = if app.settings.week_starts_monday { "Mo Tu We Th Fr Sa Su" } else { "Su Mo Tu We Th Fr Sa" };
-    put(buf, x, y, names, w, Style::default().fg(c(t.muted)));
+    let weeks = app.settings.show_week_numbers && w >= 23;
+    let days_x = if weeks { x + 3 } else { x };
+    if weeks {
+        put(buf, x, y, "Wk", 2, Style::default().fg(c(t.muted)));
+    }
+    put(buf, days_x, y, names, w.saturating_sub(days_x - x), Style::default().fg(c(t.muted)));
     y += 1;
     let start = app.week_start(first);
     let (va, vb) = app.visible_days();
@@ -247,9 +260,12 @@ fn left_pane(f: &mut Frame, app: &mut App, area: Rect) {
         if week > 0 && row_start.month() != first.month() {
             break;
         }
+        if weeks {
+            put(buf, x, y, &format!("{:>2}", week_number(row_start)), 2, Style::default().fg(c(t.muted)));
+        }
         for i in 0..7 {
             let d = row_start + Duration::days(i);
-            let cx = x + i as u16 * 3;
+            let cx = days_x + i as u16 * 3;
             if cx + 2 > x + w {
                 break;
             }
@@ -417,7 +433,7 @@ fn time_grid(f: &mut Frame, app: &mut App, area: Rect) {
         _ => {
             let a = days[0];
             let b = *days.last().expect("days");
-            let week = a.iso_week().week();
+            let week = week_number(a);
             match (a.month() == b.month(), df) {
                 (true, false) => format!("Week {week} · {} {} – {}, {}", a.format("%b"), a.day(), b.day(), b.year()),
                 (true, true) => format!("Week {week} · {} – {} {}", a.day(), b.day(), b.format("%b %Y")),

@@ -1394,6 +1394,42 @@ mod tests {
     }
 
     #[test]
+    fn week_numbers_in_the_small_month() {
+        let mut app = app_with(vec![]);
+        app.day = NaiveDate::from_ymd_opt(2027, 1, 2).unwrap();
+        app.reload();
+        // The left pane as text, on a narrow and on a wide window.
+        let pane = |app: &mut App, width: u16| -> Vec<String> {
+            let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, 37)).unwrap();
+            t.draw(|f| draw::draw(f, app)).unwrap();
+            let buf = t.backend().buffer();
+            (0..37).map(|y| (0..28).map(|x| buf[(x, y)].symbol()).collect()).collect()
+        };
+        for width in [80, 120] {
+            app.settings.week_starts_monday = true;
+            app.settings.show_week_numbers = false;
+            let off = pane(&mut app, width);
+            assert!(off.iter().any(|l| l.contains("│ Mo Tu We Th Fr Sa Su")), "{off:#?}");
+
+            app.settings.show_week_numbers = true;
+            let on = pane(&mut app, width);
+            for row in ["│ Wk Mo Tu We Th Fr Sa Su", "│ 53 28 29 30 31  1  2  3", "│  1  4  5  6  7  8  9 10", "│  4 25 26 27 28 29 30 31"]
+            {
+                assert!(on.iter().any(|l| l.contains(row)), "{row}: {on:#?}");
+            }
+
+            // Weeks from Sunday: the number of the week its Monday is in.
+            app.settings.week_starts_monday = false;
+            let sunday = pane(&mut app, width);
+            for row in ["│ Wk Su Mo Tu We Th Fr Sa", "│ 53 27 28 29 30 31  1  2", "│  1  3  4  5  6  7  8  9"] {
+                assert!(sunday.iter().any(|l| l.contains(row)), "{row}: {sunday:#?}");
+            }
+        }
+        // No room for them: the small month stays as it was.
+        assert!(pane(&mut app, 79).iter().any(|l| l.contains("│ Su Mo Tu We Th Fr Sa")));
+    }
+
+    #[test]
     fn zoom_keys_step_rows_per_hour_and_keep_the_cursor_in_view() {
         let mut app = app_with(vec![]);
         app.settings.rows_per_hour = 2;

@@ -46,6 +46,9 @@ pub struct Settings {
     pub show_weekends: bool,
     /// Show the day of the year ("day 351") in the day, week and agenda views.
     pub show_day_of_year: bool,
+    /// Show week numbers in the small month in the left pane (windows of
+    /// 80 columns or wider).
+    pub show_week_numbers: bool,
     /// Show the side panes (calendars on the left, details on wide screens).
     pub show_panes: bool,
     /// Days shown in the agenda view.
@@ -93,6 +96,7 @@ impl Default for Settings {
             default_reminder: 10,
             show_weekends: true,
             show_day_of_year: false,
+            show_week_numbers: false,
             show_panes: true,
             agenda_days: 14,
             notifications: true,
