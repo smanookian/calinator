@@ -107,6 +107,7 @@ If the file has a mistake, Calinator keeps using the last good settings and tell
 | `/` | search events |
 | `tab` | next pane; in the left pane `space` shows / hides a calendar |
 | `b` | show / hide the side panes |
+| `c` `C` | fold / unfold the calendar list / the small month, for more upcoming events (or click the heading); Settings can turn folding off |
 | `=` `-` | zoom in / out: 4, 2 or 1 rows per hour (day, week) |
 | `T` · `S` · `?` | themes · settings · help |
 | `U` | update Calinator |

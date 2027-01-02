@@ -48,6 +48,12 @@ pub struct Settings {
     pub show_day_of_year: bool,
     /// Show the side panes (calendars on the left, details on wide screens).
     pub show_panes: bool,
+    /// Fold the calendar list in the left pane, for more upcoming events.
+    pub fold_calendars: bool,
+    /// Fold the small month in the left pane to one line.
+    pub fold_month: bool,
+    /// Folding in the left pane, by key or click. Off: both stay open.
+    pub folding: bool,
     /// Days shown in the agenda view.
     pub agenda_days: i64,
     /// Show desktop notifications for reminders.
@@ -94,6 +100,9 @@ impl Default for Settings {
             show_weekends: true,
             show_day_of_year: false,
             show_panes: true,
+            fold_calendars: false,
+            fold_month: false,
+            folding: true,
             agenda_days: 14,
             notifications: true,
             show_in_bar: true,
@@ -131,6 +140,14 @@ pub fn config_path() -> PathBuf {
 }
 
 impl Settings {
+    pub fn calendars_folded(&self) -> bool {
+        self.folding && self.fold_calendars
+    }
+
+    pub fn month_folded(&self) -> bool {
+        self.folding && self.fold_month
+    }
+
     /// Ids of the calendars whose events count for "next" (status line and
     /// `--bar`): the shown ones, less `next_skip_calendars`.
     pub fn next_calendars<'a>(&self, calendars: &'a [crate::model::Calendar]) -> Vec<&'a str> {

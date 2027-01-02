@@ -97,6 +97,10 @@ pub struct App {
     pub sel: Option<usize>,
     /// Selected row in the left pane's calendar list.
     pub side_sel: usize,
+    /// The "Calendars" heading from the last draw, for mouse clicks.
+    pub cal_heading: Option<ratatui::layout::Rect>,
+    /// The small month's heading, likewise.
+    pub month_heading: Option<ratatui::layout::Rect>,
     pub dialog: Option<Dialog>,
     pub status: Option<(String, Instant)>,
     /// Details pane shown (wide screens, side panes not hidden).
@@ -182,6 +186,8 @@ impl App {
             occs: Vec::new(),
             sel: None,
             side_sel: 0,
+            cal_heading: None,
+            month_heading: None,
             dialog: None,
             status: None,
             wide: false,
@@ -374,6 +380,15 @@ impl App {
 
     /// More (`dir = 1`) or fewer rows per hour in day and week views. Shows the
     /// day from its start hour, or around the cursor when that is further down.
+    /// Folds or unfolds the calendar list. Folded, the left pane has nothing
+    /// to select, so the focus leaves it.
+    fn fold_calendars(&mut self, fold: bool) {
+        self.settings.fold_calendars = fold;
+        if fold && self.focus == Focus::Side {
+            self.focus = Focus::Main;
+        }
+    }
+
     fn zoom(&mut self, dir: i32) {
         if !matches!(self.view, View::Day | View::Week) {
             return self.flash("Zoom works in day and week views");
@@ -947,12 +962,14 @@ impl App {
             Action::NextPane | Action::PrevPane => {
                 let order: Vec<Focus> = if !self.settings.show_panes {
                     vec![Focus::Main]
+                } else if self.settings.calendars_folded() {
+                    if self.wide { vec![Focus::Main, Focus::Details] } else { vec![Focus::Main] }
                 } else if self.wide {
                     vec![Focus::Side, Focus::Main, Focus::Details]
                 } else {
                     vec![Focus::Side, Focus::Main]
                 };
-                let i = order.iter().position(|f| *f == self.focus).unwrap_or(1);
+                let i = order.iter().position(|f| *f == self.focus).unwrap_or(0);
                 let n = order.len();
                 self.focus = order[if a == Action::NextPane { (i + 1) % n } else { (i + n - 1) % n }];
             }
@@ -1049,8 +1066,9 @@ impl App {
             Action::Accounts => self.dialog = Some(Dialog::Accounts(accounts::AccountsUi::default())),
             Action::Conflicts => self.dialog = Some(Dialog::Conflicts { sel: 0 }),
             Action::ToggleCalendar => {
-                if !self.settings.show_panes {
+                if !self.settings.show_panes || self.settings.calendars_folded() {
                     self.settings.show_panes = true;
+                    self.fold_calendars(false);
                     self.save_settings();
                 }
                 self.focus = Focus::Side;
@@ -1060,6 +1078,19 @@ impl App {
                 if !self.settings.show_panes {
                     self.focus = Focus::Main;
                 }
+                self.save_settings();
+            }
+            Action::FoldCalendars | Action::FoldMonth if !self.settings.folding => self.flash("Folding is off in Settings"),
+            Action::FoldCalendars => {
+                // With the panes hidden, the key shows them with the list open.
+                let fold = self.settings.show_panes && !self.settings.fold_calendars;
+                self.settings.show_panes = true;
+                self.fold_calendars(fold);
+                self.save_settings();
+            }
+            Action::FoldMonth => {
+                self.settings.fold_month = self.settings.show_panes && !self.settings.fold_month;
+                self.settings.show_panes = true;
                 self.save_settings();
             }
             Action::ZoomIn | Action::ZoomOut => {
@@ -1096,6 +1127,17 @@ impl App {
         }
         match m.kind {
             MouseEventKind::Down(MouseButton::Left) => {
+                let on =
+                    |r: Option<ratatui::layout::Rect>| self.settings.folding && r.is_some_and(|r| r.contains((m.column, m.row).into()));
+                let (cals, month) = (on(self.cal_heading), on(self.month_heading));
+                if cals {
+                    self.fold_calendars(!self.settings.fold_calendars);
+                    return self.save_settings();
+                }
+                if month {
+                    self.settings.fold_month = !self.settings.fold_month;
+                    return self.save_settings();
+                }
                 if let Some((d, slot)) = self.hit.at(m.column, m.row) {
                     self.focus = Focus::Main;
                     if let Some(s) = slot {
@@ -1648,5 +1690,76 @@ mod tests {
         let rows = screen(&mut app, 60, 20);
         assert!(rows.iter().any(|r| r.contains("↑ more")));
         assert!(rows.iter().any(|r| r.contains("line here")));
+    }
+
+    #[test]
+    fn a_folded_calendar_list_gives_its_rows_to_upcoming() {
+        // Fourteen hourly events from now on; the window fits only some.
+        let now = Utc::now().naive_utc();
+        let events = (1..15)
+            .map(|i| Event { start: now + Dur::hours(i), end: now + Dur::hours(i + 1), ..ev(&format!("e{i}"), "2026-12-14 09:00", None) })
+            .collect();
+        let mut app = app_with(events);
+        for i in 0..5 {
+            let cal = Calendar { id: format!("x{i}"), name: format!("Extra {i}"), default: false, ..app.calendars[0].clone() };
+            app.calendars.push(cal);
+        }
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+        let mut pane = |app: &mut App| -> Vec<String> {
+            t.draw(|f| draw::draw(f, app)).unwrap();
+            let buf = t.backend().buffer();
+            (0..24).map(|y| (0..24).map(|x| buf[(x, y)].symbol()).collect()).collect()
+        };
+        let count = |lines: &[String], s: &str| lines.iter().filter(|l| l.contains(s)).count();
+
+        app.settings.fold_calendars = false;
+        app.settings.fold_month = false;
+        app.settings.week_starts_monday = true;
+        app.focus = Focus::Side;
+        let open = pane(&mut app);
+        assert_eq!((count(&open, "▾ Calendars"), count(&open, "Extra")), (1, 5), "{open:#?}");
+        let heading = app.cal_heading.expect("heading");
+        assert!(open[heading.y as usize].contains("▾ Calendars"));
+
+        app.fold_calendars(true);
+        assert!(app.focus == Focus::Main);
+        let folded = pane(&mut app);
+        assert_eq!((count(&folded, "▸ Calendars"), count(&folded, "Extra")), (1, 0), "{folded:#?}");
+        assert_eq!(count(&folded, "▎"), count(&open, "▎") + 6, "{folded:#?}");
+
+        // Nothing to select there: tab skips the pane.
+        app.key(KeyEvent::new(event::KeyCode::Tab, event::KeyModifiers::NONE));
+        assert!(app.focus == Focus::Main);
+
+        // The small month folds to its heading: the weekdays and the weeks go.
+        assert_eq!((count(&folded, "▾ December 2026"), count(&folded, "Mo Tu We")), (1, 1), "{folded:#?}");
+        app.settings.fold_month = true;
+        let both = pane(&mut app);
+        assert_eq!((count(&both, "▸ December 2026"), count(&both, "Mo Tu We")), (1, 0), "{both:#?}");
+        assert_eq!(count(&both, "▎"), 14, "{both:#?}");
+        assert!(both[app.month_heading.expect("heading").y as usize].contains("▸ December"));
+
+        // Folding switched off: both are open, and keys and clicks do nothing.
+        app.settings.folding = false;
+        let off = pane(&mut app);
+        assert_eq!((count(&off, "Mo Tu We"), count(&off, "Extra")), (1, 5), "{off:#?}");
+        for c in ['c', 'C'] {
+            app.key(KeyEvent::new(event::KeyCode::Char(c), event::KeyModifiers::NONE));
+        }
+        for r in [app.cal_heading, app.month_heading] {
+            let r = r.expect("heading");
+            app.mouse(event::MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: r.x + 2,
+                row: r.y,
+                modifiers: event::KeyModifiers::NONE,
+            });
+        }
+        assert!(app.settings.fold_calendars && app.settings.fold_month);
+
+        // Hidden panes leave nothing to click.
+        app.settings.show_panes = false;
+        pane(&mut app);
+        assert!(app.cal_heading.is_none() && app.month_heading.is_none());
     }
 }
