@@ -449,8 +449,16 @@ fn time_grid(f: &mut Frame, app: &mut App, area: Rect) {
     let gutter2: u16 = if second.is_some() { gutter } else { 0 };
     let grid_x = inner.x + gutter + gutter2;
     let grid_w = inner.width.saturating_sub(gutter + gutter2);
+    // A day needs four columns. In a narrow window, show as many days as fit,
+    // with the selected one among them.
+    let fits = (grid_w / 4).max(1) as usize;
+    if days.len() > fits {
+        let at = days.iter().position(|d| *d == app.day).unwrap_or(0);
+        days = days.split_off((at + 1).saturating_sub(fits));
+        days.truncate(fits);
+    }
     let n = days.len() as u16;
-    let col_w = (grid_w / n.max(1)).max(4);
+    let col_w = grid_w / n.max(1);
     let today = app.today();
     let buf = f.buffer_mut();
 
